@@ -10,7 +10,7 @@ public sealed record CredentialOverview(CredentialType Type, string Id);
 [JsonDerivedType(typeof(ApiKeyCredentialEntry), nameof(CredentialType.ApiKey))]
 [JsonDerivedType(typeof(BasicCredentialEntry), nameof(CredentialType.Basic))]
 [JsonDerivedType(typeof(OAuth2CredentialEntry), nameof(CredentialType.OAuth2))]
-public abstract record CredentialEntry(string Id);
+public closed record CredentialEntry(string Id);
 
 public sealed record ApiKeyCredentialEntry(string Id, string Header) : CredentialEntry(Id);
 public sealed record BasicCredentialEntry(string Id, string? Username) : CredentialEntry(Id);

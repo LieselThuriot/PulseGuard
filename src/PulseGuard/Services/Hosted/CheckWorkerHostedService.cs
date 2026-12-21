@@ -146,7 +146,7 @@ public sealed class CheckWorkerHostedService(CheckJobQueue jobs, IServiceProvide
         }
         else
         {
-            List<PulseAgentConfiguration> configs = new(job.Targets.Count);
+            List<PulseAgentConfiguration> configs = [with(job.Targets.Count)];
             foreach (CheckJobTarget target in job.Targets)
             {
                 PulseAgentConfiguration? config = await context.AgentConfigurations.FindAsync(target.PartitionKey, target.RowKey, token);

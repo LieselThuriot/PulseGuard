@@ -123,16 +123,11 @@ public sealed class PulseCheckExecutor(PulseStore store, AuthService authService
         {
             try
             {
-                switch (report)
+                await (report switch
                 {
-                    case PulseAgentReport pulseAgentReport:
-                        await _store.StoreAsync(pulseAgentReport, creation, token);
-                        break;
-
-                    case DeploymentAgentReport deploymentAgentReport:
-                        await _store.StoreAsync(deploymentAgentReport, token);
-                        break;
-                }
+                    PulseAgentReport pulseAgentReport => _store.StoreAsync(pulseAgentReport, creation, token),
+                    DeploymentAgentReport deploymentAgentReport => _store.StoreAsync(deploymentAgentReport, token),
+                });
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

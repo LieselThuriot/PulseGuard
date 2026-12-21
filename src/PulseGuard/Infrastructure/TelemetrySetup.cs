@@ -46,6 +46,7 @@ internal static class TelemetrySetup
                 .AddHttpClientInstrumentation()
                 .AddRuntimeInstrumentation()
                 .AddProcessInstrumentation()
+                .AddMeter("Microsoft.Extensions.Caching.Memory.MemoryCache")
                 .AddMeter(PulseMetrics.MeterName))
             .WithLogging();
 

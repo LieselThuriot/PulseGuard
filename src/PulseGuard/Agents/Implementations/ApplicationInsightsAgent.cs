@@ -9,7 +9,7 @@ public sealed class ApplicationInsightsAgent(HttpClient client, IReadOnlyList<En
 
     public override async Task<IReadOnlyList<AgentReport>> CheckAsync(CancellationToken token)
     {
-        List<AgentReport> result = new(Options.Count);
+        List<AgentReport> result = [with(Options.Count)];
 
         foreach (var option in Options)
         {

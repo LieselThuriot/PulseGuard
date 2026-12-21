@@ -47,7 +47,7 @@ public sealed class LogAnalyticsWorkspaceAgent(HttpClient client, TokenCredentia
 
             if (result.Value?.AllTables is not null && result.Value.AllTables.Count is not 0)
             {
-                List<PulseAgentReport> reports = new(Options.Count);
+                List<PulseAgentReport> reports = [with(Options.Count)];
 
                 foreach (LogsTableRow row in result.Value.AllTables[0].Rows)
                 {

@@ -27,6 +27,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Added a `pulses/list` route returning all configured identifiers, sorted by group and name.
 - Added incident filtering to the overview page so operators can narrow the view to affected checks.
 - Synced the overview heatmap selection to the URL so a specific view can be shared and restored.
+- Added Zstandard (`zstd`) response compression, preferred over Brotli and Gzip for clients that support it.
+- Added `MemoryCache` metrics (`Microsoft.Extensions.Caching.Memory.MemoryCache` meter: requests with hit/miss, evictions, entries) to the OpenTelemetry export.
 
 ### Changed
 
@@ -39,6 +41,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Enabled NuGet lock files, with locked-mode restore on CI builds.
 - Replaced the Application Insights SDK with plain OpenTelemetry (ASP.NET Core, HttpClient, Azure SDK, runtime and process instrumentation, App Service and host resource detectors). Health probes are excluded from traces.
 - Azure clients (storage, Data Protection, ARM and Log Analytics) share one credential: `ManagedIdentityCredential` on App Service (user-assigned when `AZURE_CLIENT_ID` is set, otherwise system-assigned), `DefaultAzureCredential` elsewhere or when `AZURE_CLIENT_SECRET` is set.
+- The OpenAPI document now targets OpenAPI 3.2 (the .NET 11 default), which also describes the event payload of the SSE endpoints.
+- Enabled runtime-async (`runtime-async=on`) for the backend.
+- Marked `WebhookEventBase`, `AgentReport` and `CredentialEntry` as C# 15 `closed` hierarchies and switched their type checks to exhaustive `switch` expressions, so a new subtype fails the build until it is handled.
 
 ### Fixed
 
@@ -46,9 +51,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Dependencies
 
-- Resolved package vulnerabilities by upgrading backend NuGet dependencies and Angular (Views V3) npm packages.
-- Upgraded Angular (Views V3) through several releases. Views V3 now requires Node.js 22.22.3+, 24.15+ or 26+ and npm 12.2+.
-- Upgraded backend packages, including Azure Storage, ASP.NET Core 10.0.14, FastExpressionCompiler 6, OpenTelemetry, Polly, protobuf-net and Scalar.
+- Upgraded the backend to .NET 11 (`net11.0`).
+- Resolved package vulnerabilities by upgrading backend NuGet dependencies and Angular (Views V3) npm packages, and pinned `Microsoft.Bcl.Cryptography` 11.0.1 to replace the vulnerable 10.0.2 pulled in by `Microsoft.IdentityModel.Tokens` (GHSA-jhxf-6qff-p2jg).
+- Upgraded Angular (Views V3) through several releases, up to 22.3. Views V3 now requires Node.js 22.22.3+, 24.15+ or 26+ and npm 12.2+.
+- Upgraded backend packages, including Azure Storage, ASP.NET Core 11.0.1, FastExpressionCompiler 6, Microsoft.OpenApi 3, OpenTelemetry 1.22, Polly, protobuf-net, Scalar 3 and the Roslynator and Visual Studio Threading analyzers.
+- Upgraded Views V3 npm packages, including Vitest 5.1, jsdom 31, Bootstrap 5.3.9, d3, mathjs and Prettier.
 - Upgraded TableStorage to 6.3.0 and dropped the direct references to `TableStorage`, `TableStorage.Blobs`, `TableStorage.Core` and `TableStorage.Fluent`, which now come in transitively through their `RuntimeCompilations` packages.
 - Replaced Jest testing dependencies with Vitest, jsdom, and Vitest coverage tooling in Views V3.
 
@@ -56,7 +63,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Removed the in-process async storage pipeline (`AsyncPulseStoreService` and `AsyncPulseStoreHostedService`) and `SignalService`, superseded by the queue-based multi-instance design.
 - Removed the `PulseOptions.Store` option, as storage clients are now registered through dependency injection.
-- Removed unused packages: `Azure.Monitor.Query`, `NUglify`, `WebMarkupMin.Core`, `Microsoft.CodeAnalysis.*` and `protobuf-net.BuildTools`.
+- Removed unused packages: `Azure.Monitor.Query`, `NUglify`, `WebMarkupMin.Core`, `Microsoft.CodeAnalysis.*`, `protobuf-net.BuildTools` and `MagicConstants`.
 - Removed the Jest configuration, setup file, and Jest-specific test dependencies from Views V3.
 - Removed `Microsoft.ApplicationInsights.AspNetCore`, the authenticated user tracking middleware and the `APPLICATIONINSIGHTS_DEPENDENCY_TRACKING` / `APPLICATIONINSIGHTS_DISABLE_USER_TRACKING` settings.
 

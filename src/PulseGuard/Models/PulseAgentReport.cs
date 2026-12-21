@@ -7,7 +7,7 @@ namespace PulseGuard.Models;
 [JsonPolymorphic]
 [JsonDerivedType(typeof(PulseAgentReport), "Metrics")]
 [JsonDerivedType(typeof(DeploymentAgentReport), "Deployments")]
-public abstract record AgentReport(PulseAgentConfiguration Options);
+public closed record AgentReport(PulseAgentConfiguration Options);
 
 public sealed record PulseAgentReport(PulseAgentConfiguration Options, double? CpuPercentage, double? Memory, double? InputOutput) : AgentReport(Options)
 {

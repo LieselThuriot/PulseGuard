@@ -34,7 +34,7 @@ public sealed class JsonPulseCheck(HttpClient client, PulseConfiguration options
         {
             var subsetObject = JObject.Parse(subsetJson);
             var fullObject = JObject.Parse(fullJson);
-            JObject intersection = new(subsetObject.Intersect(fullObject, JToken.EqualityComparer));
+            JObject intersection = [with(subsetObject.Intersect(fullObject, JToken.EqualityComparer))];
             return JToken.DeepEquals(subsetObject, intersection);
         }
         catch (JsonException)

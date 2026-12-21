@@ -5,7 +5,7 @@ namespace PulseGuard.Models;
 [JsonPolymorphic]
 [JsonDerivedType(typeof(WebhookEvent), "StateChange")]
 [JsonDerivedType(typeof(ThresholdWebhookEvent), "Threshold")]
-public abstract record WebhookEventBase(string Id, string Group, string Name);
+public closed record WebhookEventBase(string Id, string Group, string Name);
 
 public sealed record WebhookEvent(string Id, string Group, string Name, WebhookEventPayload Payload) : WebhookEventBase(Id, Group, Name);
 public sealed record WebhookEventPayload(string OldState, string NewState, long Timestamp, double? Duration, string? Reason);

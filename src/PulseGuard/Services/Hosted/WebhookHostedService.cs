@@ -36,7 +36,7 @@ internal sealed class WebhookHostedService(WebhookService webhookClient, IHttpCl
         return webhooks.Where(x => (x.Group == "*" || x.Group == group) && (x.Name == "*" || x.Name == name));
     }
 
-    private async Task Handle(HttpClient client, ThresholdWebhookEvent webhookEvent, IEnumerable<Entities.Webhook> webhooks, CancellationToken cancellationToken)
+    private async Task Handle(HttpClient client, WebhookEventBase webhookEvent, IEnumerable<Entities.Webhook> webhooks, CancellationToken cancellationToken)
     {
         foreach (var group in FilterWebhooks(webhooks, webhookEvent.Group, webhookEvent.Name).GroupBy(x => x.AuthenticationId ?? ""))
         {
@@ -68,19 +68,18 @@ internal sealed class WebhookHostedService(WebhookService webhookClient, IHttpCl
 
             try
             {
-                if (message.WebhookEvent is WebhookEvent webhookEvent)
+                if (message.WebhookEvent is null)
                 {
-                    var relevantHooks = webhooks[WebhookType.StateChange].Concat(allHooks);
-                    await Handle(client.Value, webhookEvent, relevantHooks, stoppingToken);
-                }
-                else if (message.WebhookEvent is ThresholdWebhookEvent thresholdWebhookEvent)
-                {
-                    var relevantHooks = webhooks[WebhookType.ThresholdBreach].Concat(allHooks);
-                    await Handle(client.Value, thresholdWebhookEvent, relevantHooks, stoppingToken);
+                    _logger.UnknownWebhookEventType(message.Id);
                 }
                 else
                 {
-                    _logger.UnknownWebhookEventType(message.Id);
+                    WebhookType type = message.WebhookEvent switch
+                    {
+                        WebhookEvent => WebhookType.StateChange,
+                        ThresholdWebhookEvent => WebhookType.ThresholdBreach,
+                    };
+                    await Handle(client.Value, message.WebhookEvent, webhooks[type].Concat(allHooks), stoppingToken);
                 }
 
                 await _webhookClient.DeleteMessageAsync(message);
@@ -92,23 +91,13 @@ internal sealed class WebhookHostedService(WebhookService webhookClient, IHttpCl
         }
     }
 
-    private async Task Handle(HttpClient client, WebhookEvent webhookEvent, IEnumerable<Entities.Webhook> webhooks, CancellationToken cancellationToken)
+    private async Task Send(HttpClient client, string secret, string location, AuthHeader? authorization, WebhookEventBase webhookEvent, CancellationToken cancellationToken)
     {
-        foreach (var group in FilterWebhooks(webhooks, webhookEvent.Group, webhookEvent.Name).GroupBy(x => x.AuthenticationId ?? ""))
+        string eventName = webhookEvent switch
         {
-            AuthHeader? auth = await _authService.GetAsync(group.First(), cancellationToken);
-
-            foreach (Entities.Webhook webhook in group)
-            {
-                await Send(client, webhook.Secret, webhook.Location, auth, webhookEvent, cancellationToken);
-            }
-        }
-    }
-
-    private async Task Send<T>(HttpClient client, string secret, string location, AuthHeader? authorization, T webhookEvent, CancellationToken cancellationToken)
-        where T : WebhookEventBase
-    {
-        string eventName = webhookEvent is ThresholdWebhookEvent ? "threshold_breach" : "state_change";
+            WebhookEvent => "state_change",
+            ThresholdWebhookEvent => "threshold_breach",
+        };
 
         try
         {

@@ -25,6 +25,7 @@ builder.Services.Configure<EncryptionOptions>(builder.Configuration.GetSection("
 
 builder.Services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
 builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
+builder.Services.Configure<ZstandardCompressionProviderOptions>(options => options.CompressionOptions = new ZstandardCompressionOptions { Quality = 1 });
 
 builder.Services.ConfigurePulseTelemetry(builder.Configuration);
 
@@ -63,6 +64,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 builder.Services.AddResponseCompression(options =>
 {
     options.EnableForHttps = true;
+    options.Providers.Add<ZstandardCompressionProvider>();
     options.Providers.Add<BrotliCompressionProvider>();
     options.Providers.Add<GzipCompressionProvider>();
     options.MimeTypes = [.. ResponseCompressionDefaults.MimeTypes, ProtoResult.ProtoContentType];
