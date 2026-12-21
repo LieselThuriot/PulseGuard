@@ -17,6 +17,8 @@ internal sealed class WebhookHostedService(WebhookService webhookClient, IHttpCl
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await _webhookClient.InitializeAsync(stoppingToken);
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try

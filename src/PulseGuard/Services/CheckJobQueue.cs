@@ -1,5 +1,6 @@
 using Azure.Storage.Queues;
 using Azure.Storage.Queues.Models;
+using Microsoft.Extensions.Options;
 using PulseGuard.Models;
 
 namespace PulseGuard.Services;
@@ -19,11 +20,14 @@ public readonly record struct CheckJobMessage(string MessageId, string PopReceip
 /// <summary>
 /// Shared queue with one message per check, executed by every instance.
 /// </summary>
-public sealed class CheckJobQueue(QueueServiceClient queueServiceClient)
+public sealed class CheckJobQueue(QueueServiceClient queueServiceClient, IOptions<PulseOptions> options)
 {
     private readonly QueueClient _queue = queueServiceClient.GetQueueClient("checkjobs");
+    private readonly bool _createIfNotExists = options.Value.CreateStorageIfNotExists;
 
-    public Task InitializeAsync(CancellationToken token) => _queue.CreateIfNotExistsAsync(cancellationToken: token);
+    public Task InitializeAsync(CancellationToken token) => _createIfNotExists
+        ? _queue.CreateIfNotExistsAsync(cancellationToken: token)
+        : Task.CompletedTask;
 
     public Task SendAsync(CheckJob job, TimeSpan timeToLive, CancellationToken token)
     {

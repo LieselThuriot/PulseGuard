@@ -32,7 +32,8 @@ builder.Services.ConfigurePulseTelemetry(builder.Configuration);
 TokenCredential azureCredential = AzureCredential.Create(builder.Configuration);
 builder.Services.AddSingleton(azureCredential);
 
-builder.Services.AddPulseStorage(builder.Configuration, azureCredential, builder.Environment.IsDevelopment() ? CreateIfNotExistsMode.Once : CreateIfNotExistsMode.Disabled);
+bool createStorageIfNotExists = builder.Configuration.GetValue<bool>($"pulse:{nameof(PulseOptions.CreateStorageIfNotExists)}");
+builder.Services.AddPulseStorage(builder.Configuration, azureCredential, createStorageIfNotExists ? CreateIfNotExistsMode.Once : CreateIfNotExistsMode.Disabled);
 
 bool authorized = builder.Services.ConfigureAuthentication(builder.Configuration);
 builder.Services.AddPulseDataProtection(builder.Configuration);

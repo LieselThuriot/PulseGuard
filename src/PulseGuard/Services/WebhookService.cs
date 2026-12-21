@@ -1,6 +1,7 @@
 ﻿using Azure;
 using Azure.Storage.Queues;
 using Azure.Storage.Queues.Models;
+using Microsoft.Extensions.Options;
 using PulseGuard.Entities;
 using PulseGuard.Models;
 using System.Runtime.CompilerServices;
@@ -9,10 +10,15 @@ namespace PulseGuard.Services;
 
 public readonly record struct WebhookEventMessage(string Id, string PopReceipt, WebhookEventBase? WebhookEvent);
 
-public sealed class WebhookService(QueueServiceClient queueServiceClient, ILogger<WebhookService> logger)
+public sealed class WebhookService(QueueServiceClient queueServiceClient, IOptions<PulseOptions> options, ILogger<WebhookService> logger)
 {
     private readonly QueueClient _queueClient = queueServiceClient.GetQueueClient("webhooks");
+    private readonly bool _createIfNotExists = options.Value.CreateStorageIfNotExists;
     private readonly ILogger<WebhookService> _logger = logger;
+
+    public Task InitializeAsync(CancellationToken token) => _createIfNotExists
+        ? _queueClient.CreateIfNotExistsAsync(cancellationToken: token)
+        : Task.CompletedTask;
 
     public async IAsyncEnumerable<WebhookEventMessage> ReceiveMessagesAsync([EnumeratorCancellation] CancellationToken token)
     {
