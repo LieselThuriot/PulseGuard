@@ -353,3 +353,7 @@ MigrationBackup/
 /azurite/
 
 *.lscache
+
+# Visual Studio Connected Services / publish profile artifacts
+**/Properties/ServiceDependencies/
+**/Properties/serviceDependencies*.json
