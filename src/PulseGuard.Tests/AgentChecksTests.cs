@@ -66,7 +66,7 @@ public sealed class AgentChecksTests
     [Fact]
     public static Task PulseCheckExecutor_ExecuteAsync_ReturnsImmediately_ForEmptyConfigs()
     {
-        PulseCheckExecutor executor = new(null!, null!, null!, null!, NullLogger<PulseCheckExecutor>.Instance);
+        PulseCheckExecutor executor = new(null!, null!, null!, null!, NullLogger<PulseCheckExecutor>.Instance, TimeProvider.System);
 
         return executor.ExecuteAsync("ApplicationInsights", [], CancellationToken.None);
     }
@@ -625,7 +625,7 @@ public sealed class AgentChecksTests
     private static PulseCheckExecutor CreateExecutor(HttpClient client, AuthService authService)
     {
         AgentCheckFactory agentFactory = new(client, null!, null!, Logger);
-        return new PulseCheckExecutor(null!, authService, null!, agentFactory, NullLogger<PulseCheckExecutor>.Instance);
+        return new PulseCheckExecutor(null!, authService, null!, agentFactory, NullLogger<PulseCheckExecutor>.Instance, TimeProvider.System);
     }
 
     private static PulseAgentConfiguration WebAppOption(string applicationName) => new()

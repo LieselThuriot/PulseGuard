@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,23 +11,57 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
-using Testcontainers.Azurite;
 
 namespace PulseGuard.Tests;
 
-public sealed class AdminRoutesIntegrationTests(AdminRoutesIntegrationTests.AuthenticatedAzuriteFixture fixture)
-    : IClassFixture<AdminRoutesIntegrationTests.AuthenticatedAzuriteFixture>
+[Collection(AzuriteCollection.Name)]
+[Trait("Category", "Integration")]
+public sealed class AdminRoutesIntegrationTests(AzuriteFixture fixture) : IAsyncLifetime
 {
+    private WebApplicationFactory<Program>? _factory;
+
+    public Task InitializeAsync()
+    {
+        _factory = fixture.CreateWebApplicationFactory(builder =>
+        {
+            builder.UseSetting("Authentication:Authority", "https://issuer.example.test");
+            builder.UseSetting("Authentication:Id", "test-client-id");
+            builder.UseSetting("Authentication:Secret", "test-client-secret");
+
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddAuthentication(options =>
+                        {
+                            options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
+                            options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
+                            options.DefaultScheme = TestAuthHandler.SchemeName;
+                        })
+                        .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+            });
+        });
+
+        return Task.CompletedTask;
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (_factory is not null)
+        {
+            await _factory.DisposeAsync();
+        }
+    }
+
     [Fact]
     public async Task PulseConfigurationRoutes_CreateValidateAndUpdateMissing()
     {
-        using HttpClient client = fixture.CreateClient();
+        using HttpClient client = _factory!.CreateClient();
+        string suffix = Guid.NewGuid().ToString("N");
 
         PulseCreationRequest validRequest = new()
         {
             Type = PulseCheckType.StatusCode,
-            Group = "Core",
-            Name = "Health",
+            Group = $"Core-{suffix}",
+            Name = $"Health-{suffix}",
             Location = "https://example.test/health",
             Timeout = 10,
             DegrationTimeout = 5,
@@ -41,8 +74,8 @@ public sealed class AdminRoutesIntegrationTests(AdminRoutesIntegrationTests.Auth
         PulseCreationRequest invalidTimeoutRequest = new()
         {
             Type = PulseCheckType.StatusCode,
-            Group = "Core",
-            Name = "InvalidTimeout",
+            Group = $"Core-{suffix}",
+            Name = $"InvalidTimeout-{suffix}",
             Location = "https://example.test/health",
             Timeout = 10,
             DegrationTimeout = 10,
@@ -55,116 +88,63 @@ public sealed class AdminRoutesIntegrationTests(AdminRoutesIntegrationTests.Auth
         PulseCreationRequest missingRequest = new()
         {
             Type = PulseCheckType.StatusCode,
-            Group = "MissingGroup",
-            Name = "MissingHealth",
+            Group = $"MissingGroup-{suffix}",
+            Name = $"MissingHealth-{suffix}",
             Location = "https://example.test/health",
             Timeout = 10,
             DegrationTimeout = 5,
             Enabled = true
         };
 
-        using HttpResponseMessage missingUpdateResponse = await client.PutAsJsonAsync("/api/1.0/admin/configurations/pulse/missing-sqid", missingRequest);
+        using HttpResponseMessage missingUpdateResponse = await client.PutAsJsonAsync($"/api/1.0/admin/configurations/pulse/missing-{suffix}", missingRequest);
         Assert.Equal(HttpStatusCode.NotFound, missingUpdateResponse.StatusCode);
     }
 
     [Fact]
     public async Task BasicCredentialRoutes_CreateDuplicateConflictAndUpdate()
     {
-        using HttpClient client = fixture.CreateClient();
+        using HttpClient client = _factory!.CreateClient();
+        string credId = AzuriteFixture.UniqueId("cred");
+        string missingCredId = AzuriteFixture.UniqueId("missing-cred");
 
         BasicCredentialRequest createRequest = new("svc-user", "initial-secret");
-        using HttpResponseMessage createResponse = await client.PostAsJsonAsync("/api/1.0/admin/credentials/basic/cred-1", createRequest);
+        using HttpResponseMessage createResponse = await client.PostAsJsonAsync($"/api/1.0/admin/credentials/basic/{credId}", createRequest);
         Assert.Equal(HttpStatusCode.NoContent, createResponse.StatusCode);
 
-        using HttpResponseMessage duplicateResponse = await client.PostAsJsonAsync("/api/1.0/admin/credentials/basic/cred-1", createRequest);
+        using HttpResponseMessage duplicateResponse = await client.PostAsJsonAsync($"/api/1.0/admin/credentials/basic/{credId}", createRequest);
         Assert.Equal(HttpStatusCode.Conflict, duplicateResponse.StatusCode);
 
         BasicCredentialRequest updateRequest = new("svc-user-updated", "updated-secret");
-        using HttpResponseMessage missingUpdateResponse = await client.PutAsJsonAsync("/api/1.0/admin/credentials/basic/missing-cred", updateRequest);
+        using HttpResponseMessage missingUpdateResponse = await client.PutAsJsonAsync($"/api/1.0/admin/credentials/basic/{missingCredId}", updateRequest);
         Assert.Equal(HttpStatusCode.NotFound, missingUpdateResponse.StatusCode);
 
-        using HttpResponseMessage existingUpdateResponse = await client.PutAsJsonAsync("/api/1.0/admin/credentials/basic/cred-1", updateRequest);
+        using HttpResponseMessage existingUpdateResponse = await client.PutAsJsonAsync($"/api/1.0/admin/credentials/basic/{credId}", updateRequest);
         Assert.Equal(HttpStatusCode.NoContent, existingUpdateResponse.StatusCode);
     }
 
-    public sealed class AuthenticatedAzuriteFixture : IAsyncLifetime
+    private sealed class TestAuthHandler(
+        IOptionsMonitor<AuthenticationSchemeOptions> options,
+        ILoggerFactory logger,
+        UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
-        private readonly AzuriteContainer _azurite = new AzuriteBuilder("mcr.microsoft.com/azure-storage/azurite:latest")
-            .WithCommand("--skipApiVersionCheck")
-            .Build();
-        private AuthenticatedPulseGuardFactory? _factory;
+        internal const string SchemeName = "TestAdmin";
 
-        public HttpClient CreateClient()
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
-            ObjectDisposedException.ThrowIf(_factory is null, this);
-            return _factory.CreateClient();
-        }
+            Claim[] claims =
+            [
+                new(ClaimTypes.Name, "test-admin"),
+                new(ClaimTypes.Role, AuthSetup.AdministratorPolicy),
+                new(ClaimTypes.Role, AuthSetup.CredentialsPolicy),
+                new(ClaimTypes.Role, AuthSetup.ApiKeyPolicy)
+            ];
 
-        public async Task InitializeAsync()
-        {
-            await _azurite.StartAsync();
-            _factory = new(_azurite.GetConnectionString());
-        }
+            ClaimsIdentity identity = new(claims, SchemeName);
+            ClaimsPrincipal principal = new(identity);
+            AuthenticationTicket ticket = new(principal, SchemeName);
 
-        public async Task DisposeAsync()
-        {
-            if (_factory is not null)
-            {
-                await _factory.DisposeAsync();
-            }
-
-            await _azurite.DisposeAsync();
-        }
-
-        private sealed class AuthenticatedPulseGuardFactory(string connectionString) : WebApplicationFactory<Program>
-        {
-            protected override void ConfigureWebHost(IWebHostBuilder builder)
-            {
-                builder.UseEnvironment("Testing");
-                builder.UseSetting("ConnectionStrings:PulseStore", connectionString);
-                builder.UseSetting("pulse:CreateStorageIfNotExists", "true");
-                builder.UseSetting("encryption:Password", "test-secret");
-                builder.UseSetting("Authentication:Authority", "https://issuer.example.test");
-                builder.UseSetting("Authentication:Id", "test-client-id");
-                builder.UseSetting("Authentication:Secret", "test-client-secret");
-
-                builder.ConfigureTestServices(services =>
-                {
-                    services.AddAuthentication(options =>
-                            {
-                                options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
-                                options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
-                                options.DefaultScheme = TestAuthHandler.SchemeName;
-                            })
-                            .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
-                });
-            }
-        }
-
-        private sealed class TestAuthHandler(
-            IOptionsMonitor<AuthenticationSchemeOptions> options,
-            ILoggerFactory logger,
-            UrlEncoder encoder)
-            : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
-        {
-            internal const string SchemeName = "TestAdmin";
-
-            protected override Task<AuthenticateResult> HandleAuthenticateAsync()
-            {
-                Claim[] claims =
-                [
-                    new(ClaimTypes.Name, "test-admin"),
-                    new(ClaimTypes.Role, AuthSetup.AdministratorPolicy),
-                    new(ClaimTypes.Role, AuthSetup.CredentialsPolicy),
-                    new(ClaimTypes.Role, AuthSetup.ApiKeyPolicy)
-                ];
-
-                ClaimsIdentity identity = new(claims, SchemeName);
-                ClaimsPrincipal principal = new(identity);
-                AuthenticationTicket ticket = new(principal, SchemeName);
-
-                return Task.FromResult(AuthenticateResult.Success(ticket));
-            }
+            return Task.FromResult(AuthenticateResult.Success(ticket));
         }
     }
 }

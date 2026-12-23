@@ -2,7 +2,6 @@ using PulseGuard.Agents;
 using PulseGuard.Checks;
 using PulseGuard.Entities;
 using PulseGuard.Models;
-using System.Diagnostics;
 using System.Net.Sockets;
 
 namespace PulseGuard.Services;
@@ -10,13 +9,14 @@ namespace PulseGuard.Services;
 /// <summary>
 /// Executes a single pulse check or grouped agent check and stores the result.
 /// </summary>
-public sealed class PulseCheckExecutor(PulseStore store, AuthService authService, PulseCheckFactory factory, AgentCheckFactory agentFactory, ILogger<PulseCheckExecutor> logger)
+public sealed class PulseCheckExecutor(PulseStore store, AuthService authService, PulseCheckFactory factory, AgentCheckFactory agentFactory, ILogger<PulseCheckExecutor> logger, TimeProvider timeProvider)
 {
     private readonly PulseStore _store = store;
     private readonly AuthService _authService = authService;
     private readonly PulseCheckFactory _factory = factory;
     private readonly AgentCheckFactory _agentFactory = agentFactory;
     private readonly ILogger<PulseCheckExecutor> _logger = logger;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     public async Task ExecuteAsync(PulseConfiguration config, CancellationToken token)
     {
@@ -24,17 +24,18 @@ public sealed class PulseCheckExecutor(PulseStore store, AuthService authService
         PulseCheck check = _factory.Create(config, auth);
 
         PulseReport report;
-        var sw = Stopwatch.StartNew();
+        long startTimestamp = _timeProvider.GetTimestamp();
+        TimeSpan? elapsed = null;
 
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            cts.CancelAfter(check.Options.Timeout);
+            using CancellationTokenSource timeoutCts = new(TimeSpan.FromMilliseconds(check.Options.Timeout), _timeProvider);
+            using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(token, timeoutCts.Token);
 
             report = await check.CheckAsync(cts.Token);
-            sw.Stop();
+            elapsed = _timeProvider.GetElapsedTime(startTimestamp);
 
-            report = PostProcessReport(report, sw);
+            report = PostProcessReport(report, elapsed.Value);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -67,15 +68,12 @@ public sealed class PulseCheckExecutor(PulseStore store, AuthService authService
             _logger.ErrorCheckingPulse(ex);
             report = PulseReport.Fail(check.Options, "Pulse check failed due to exception", ex.Message);
         }
-        finally
-        {
-            sw.Stop();
-        }
 
-        long elapsedMilliseconds = report.State is PulseStates.TimedOut ? check.Options.Timeout : sw.ElapsedMilliseconds;
-        PulseMetrics.RecordCheck(check.Options.Type, report.State, sw.Elapsed);
-        PulseMetrics.RecordCheckResult(check.Options, report.State, sw.Elapsed);
-        await _store.StoreAsync(report, DateTimeOffset.UtcNow, elapsedMilliseconds, token);
+        TimeSpan finalElapsed = elapsed ?? _timeProvider.GetElapsedTime(startTimestamp);
+        long elapsedMilliseconds = report.State is PulseStates.TimedOut ? check.Options.Timeout : (long)finalElapsed.TotalMilliseconds;
+        PulseMetrics.RecordCheck(check.Options.Type, report.State, finalElapsed);
+        PulseMetrics.RecordCheckResult(check.Options, report.State, finalElapsed);
+        await _store.StoreAsync(report, _timeProvider.GetUtcNow(), elapsedMilliseconds, token);
     }
 
     public async Task ExecuteAsync(string type, IReadOnlyList<PulseAgentConfiguration> configs, CancellationToken token)
@@ -89,12 +87,12 @@ public sealed class PulseCheckExecutor(PulseStore store, AuthService authService
         IAgentCheck check = _agentFactory.Create(type, configs, auth);
 
         IReadOnlyList<AgentReport> reports;
-        var sw = Stopwatch.StartNew();
+        long startTimestamp = _timeProvider.GetTimestamp();
 
         try
         {
             reports = await check.CheckAsync(token);
-            PulseMetrics.RecordAgent(type, "success", sw.Elapsed);
+            PulseMetrics.RecordAgent(type, "success", _timeProvider.GetElapsedTime(startTimestamp));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -102,30 +100,30 @@ public sealed class PulseCheckExecutor(PulseStore store, AuthService authService
         }
         catch (OperationCanceledException ex)
         {
-            PulseMetrics.RecordAgent(type, "timeout", sw.Elapsed);
+            PulseMetrics.RecordAgent(type, "timeout", _timeProvider.GetElapsedTime(startTimestamp));
             _logger.AgentTimeout(ex);
             return;
         }
         catch (SocketException ex)
         {
-            PulseMetrics.RecordAgent(type, "socket_error", sw.Elapsed);
+            PulseMetrics.RecordAgent(type, "socket_error", _timeProvider.GetElapsedTime(startTimestamp));
             _logger.SocketErrorCheckingAgent(ex);
             return;
         }
         catch (HttpRequestException ex)
         {
-            PulseMetrics.RecordAgent(type, "http_error", sw.Elapsed);
+            PulseMetrics.RecordAgent(type, "http_error", _timeProvider.GetElapsedTime(startTimestamp));
             _logger.HttpErrorCheckingAgent(ex);
             return;
         }
         catch (Exception ex)
         {
-            PulseMetrics.RecordAgent(type, "error", sw.Elapsed);
+            PulseMetrics.RecordAgent(type, "error", _timeProvider.GetElapsedTime(startTimestamp));
             _logger.ErrorCheckingAgent(ex);
             return;
         }
 
-        DateTimeOffset creation = DateTimeOffset.UtcNow;
+        DateTimeOffset creation = _timeProvider.GetUtcNow();
         foreach (AgentReport report in reports)
         {
             try
@@ -144,18 +142,19 @@ public sealed class PulseCheckExecutor(PulseStore store, AuthService authService
         }
     }
 
-    private static PulseReport PostProcessReport(PulseReport report, Stopwatch sw)
+    private static PulseReport PostProcessReport(PulseReport report, TimeSpan elapsed)
     {
         if (report.State is PulseStates.Healthy)
         {
             int? degrationTimeout = report.Options.DegrationTimeout;
-            if (degrationTimeout.HasValue && sw.ElapsedMilliseconds > degrationTimeout.GetValueOrDefault())
+            long elapsedMilliseconds = (long)elapsed.TotalMilliseconds;
+            if (degrationTimeout.HasValue && elapsedMilliseconds > degrationTimeout.GetValueOrDefault())
             {
                 return report with
                 {
                     State = PulseStates.Degraded,
                     Message = $"Pulse check took longer than the expected {degrationTimeout.GetValueOrDefault()}ms",
-                    Error = $"Pulse degraded because it took {sw.ElapsedMilliseconds}ms to complete"
+                    Error = $"Pulse degraded because it took {elapsedMilliseconds}ms to complete"
                 };
             }
         }

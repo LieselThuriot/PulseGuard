@@ -5,11 +5,12 @@ using System.Text.Json.Serialization;
 
 namespace PulseGuard.Services;
 
-public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFactory httpClientFactory, EncryptionService encryptionService) : IDisposable
+public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFactory httpClientFactory, EncryptionService encryptionService, TimeProvider timeProvider) : IDisposable
 {
     private readonly PulseContext _context = context;
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
     private readonly EncryptionService _encryptionService = encryptionService;
+    private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ConcurrentDictionary<OAuth2Credentials, TokenRequestClient> _clients = new(OAuth2CredentialsComparer.Instance);
 
     public async Task<ApiAccessToken> GetAsync(string id, CancellationToken token)
@@ -18,7 +19,7 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
                                     ?? throw new InvalidOperationException($"Client credentials with id '{id}' not found");
 
         clientCredentials.ClientSecret = _encryptionService.Decrypt(clientCredentials.ClientSecret);
-        var client = _clients.GetOrAdd(clientCredentials, _ => new TokenRequestClient(_httpClientFactory, clientCredentials));
+        var client = _clients.GetOrAdd(clientCredentials, _ => new TokenRequestClient(_httpClientFactory, clientCredentials, _timeProvider));
 
         return await client.GetTokenAsync(token);
     }
@@ -42,10 +43,11 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
         }
     }
 
-    internal sealed class TokenRequestClient(IHttpClientFactory httpClientFactory, OAuth2Credentials clientCredentials) : IDisposable
+    internal sealed class TokenRequestClient(IHttpClientFactory httpClientFactory, OAuth2Credentials clientCredentials, TimeProvider timeProvider) : IDisposable
     {
         private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
         private readonly OAuth2Credentials _clientCredentials = clientCredentials;
+        private readonly TimeProvider _timeProvider = timeProvider;
         private readonly SemaphoreSlim _readLock = new(1, 1);
 
         private ApiAccessToken? _accessToken;
@@ -59,7 +61,7 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
         {
             var currentAccessToken = _accessToken;
 
-            if (currentAccessToken?.IsValid() is true)
+            if (currentAccessToken?.IsValid(_timeProvider.GetUtcNow().UtcDateTime) is true)
             {
                 return Task.FromResult(currentAccessToken);
             }
@@ -75,7 +77,7 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
             {
                 // Check again, access token might already be refreshed.
                 var currentAccessToken = _accessToken;
-                if (currentAccessToken?.IsValid() is true)
+                if (currentAccessToken?.IsValid(_timeProvider.GetUtcNow().UtcDateTime) is true)
                 {
                     return currentAccessToken;
                 }
@@ -128,7 +130,7 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
                 throw CouldNotGetToken(response);
             }
 
-            return new(response.AccessToken!, response.TokenType!, TimeSpan.FromSeconds(response.ExpiresIn.GetValueOrDefault()), DateTime.UtcNow);
+            return new(response.AccessToken!, response.TokenType!, TimeSpan.FromSeconds(response.ExpiresIn.GetValueOrDefault()), _timeProvider.GetUtcNow().UtcDateTime);
         }
 
         private static Exception CouldNotGetToken(TokenResponse? response)
@@ -159,6 +161,7 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
 
 public sealed record ApiAccessToken(string AccessToken, string TokenType, TimeSpan ExpiresIn, DateTime Creation)
 {
-    public bool IsValid() => (Creation + GetExpiration()) > DateTime.UtcNow;
+    public bool IsValid() => IsValid(DateTime.UtcNow);
+    public bool IsValid(DateTime utcNow) => (Creation + GetExpiration()) > utcNow;
     public TimeSpan GetExpiration() => ExpiresIn - TimeSpan.FromMinutes(1);
 }

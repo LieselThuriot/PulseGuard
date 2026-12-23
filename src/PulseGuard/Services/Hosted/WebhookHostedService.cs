@@ -6,7 +6,7 @@ using TableStorage.Linq;
 
 namespace PulseGuard.Services.Hosted;
 
-internal sealed class WebhookHostedService(WebhookService webhookClient, IHttpClientFactory factory, PulseContext context, AuthService authService, IOptions<PulseOptions> options, ILogger<WebhookHostedService> logger) : BackgroundService
+internal sealed class WebhookHostedService(WebhookService webhookClient, IHttpClientFactory factory, PulseContext context, AuthService authService, IOptions<PulseOptions> options, ILogger<WebhookHostedService> logger, TimeProvider timeProvider) : BackgroundService
 {
     private readonly WebhookService _webhookClient = webhookClient;
     private readonly IHttpClientFactory _httpClientFactory = factory;
@@ -14,6 +14,7 @@ internal sealed class WebhookHostedService(WebhookService webhookClient, IHttpCl
     private readonly AuthService _authService = authService;
     private readonly TimeSpan _pollingInterval = TimeSpan.FromSeconds(options.Value.QueuePollingSeconds);
     private readonly ILogger<WebhookHostedService> _logger = logger;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -23,7 +24,7 @@ internal sealed class WebhookHostedService(WebhookService webhookClient, IHttpCl
         {
             try
             {
-                await Task.Delay(_pollingInterval, stoppingToken);
+                await Task.Delay(_pollingInterval, _timeProvider, stoppingToken);
                 await HandleWebhooks(stoppingToken);
             }
             catch (Exception ex)

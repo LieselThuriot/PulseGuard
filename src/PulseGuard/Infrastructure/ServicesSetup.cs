@@ -10,6 +10,7 @@ internal static class ServicesSetup
 {
     public static void ConfigurePulseServices(this IServiceCollection services)
     {
+        services.AddSingleton(TimeProvider.System);
         services.AddMemoryCache(options => options.TrackStatistics = true);
 
         services.AddSingleton<IdService>();

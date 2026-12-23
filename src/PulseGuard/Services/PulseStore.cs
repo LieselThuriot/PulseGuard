@@ -7,12 +7,13 @@ using TableStorage.Linq;
 
 namespace PulseGuard.Services;
 
-public sealed class PulseStore(PulseContext context, WebhookService webhookService, IOptions<PulseOptions> options, ILogger<PulseStore> logger)
+public sealed class PulseStore(PulseContext context, WebhookService webhookService, IOptions<PulseOptions> options, ILogger<PulseStore> logger, TimeProvider timeProvider)
 {
     private readonly PulseContext _context = context;
     private readonly WebhookService _webhookService = webhookService;
     private readonly PulseOptions _options = options.Value;
     private readonly ILogger _logger = logger;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     public Task StoreAsync(PulseReport report, DateTimeOffset creation, long elapsedMilliseconds, CancellationToken token)
     {
@@ -37,7 +38,7 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
             if (pulse is null || pulse.LastUpdatedTimestamp < start)
             {
                 _logger.CreatingNewPulse(report.Options.Sqid, report.Options.Name);
-                pulse = Pulse.From(report);
+                pulse = Pulse.From(report, creation);
             }
             else if (pulse.State == report.State && pulse.Message == report.Message && pulse.Error == report.Error)
             {
@@ -56,7 +57,7 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
                 await _context.RecentPulses.UpdateEntityAsync(pulse, ETag.All, TableUpdateMode.Replace, token);
 
                 _logger.CreatingNewPulseForName(report.Options.Name);
-                pulse = Pulse.From(report);
+                pulse = Pulse.From(report, creation);
 
                 webhookTask = _webhookService.PostAsync(oldPulse, pulse, report.Options, token);
             }
@@ -110,7 +111,7 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
         //Todo : Calculate based on percentage of last X checks instead of absolute count
         if (_options.AlertThreshold > 0 && pulseCounter.Value == _options.AlertThreshold)
         {
-            DateTimeOffset since = DateTimeOffset.UtcNow.AddMinutes(-_options.Interval * pulseCounter.Value);
+            DateTimeOffset since = _timeProvider.GetUtcNow().AddMinutes(-_options.Interval * pulseCounter.Value);
 
             _logger.PulseReachedAlertThreshold(report.Options.Sqid, pulseCounter.Value, since);
             PulseMetrics.RecordAlertThreshold();
@@ -187,7 +188,7 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
     {
         try
         {
-            DateTimeOffset now = DateTimeOffset.UtcNow;
+            DateTimeOffset now = _timeProvider.GetUtcNow();
             DateTimeOffset recent = now.AddMinutes(-PulseContext.RecentMinutes);
             await _context.RecentPulses.Where(x => x.LastUpdatedTimestamp < recent).BatchDeleteAsync(token);
         }
@@ -201,7 +202,7 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
     {
         try
         {
-            string today = PulseCheckResult.GetCurrentPartition();
+            string today = _timeProvider.GetUtcNow().ToString(PulseCheckResult.PartitionKeyFormat);
 
             await foreach (PulseCheckResult pulse in _context.PulseCheckResults.Where(x => x.Day != today).WithCancellation(token))
             {
@@ -254,7 +255,7 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
     {
         try
         {
-            string today = PulseAgentCheckResult.GetCurrentPartition();
+            string today = _timeProvider.GetUtcNow().ToString(PulseAgentCheckResult.PartitionKeyFormat);
 
             await foreach (PulseAgentCheckResult pulse in _context.PulseAgentResults.Where(x => x.Day != today).WithCancellation(token))
             {

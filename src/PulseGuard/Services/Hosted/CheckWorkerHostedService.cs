@@ -9,12 +9,13 @@ namespace PulseGuard.Services.Hosted;
 /// Runs on every instance and executes check jobs from the shared check queue.
 /// A job that fails is not retried: its message stays hidden for the interval and then expires.
 /// </summary>
-public sealed class CheckWorkerHostedService(CheckJobQueue jobs, IServiceProvider services, IOptions<PulseOptions> options, ILogger<CheckWorkerHostedService> logger) : BackgroundService
+public sealed class CheckWorkerHostedService(CheckJobQueue jobs, IServiceProvider services, IOptions<PulseOptions> options, ILogger<CheckWorkerHostedService> logger, TimeProvider timeProvider) : BackgroundService
 {
     private readonly CheckJobQueue _jobs = jobs;
     private readonly IServiceProvider _services = services;
     private readonly PulseOptions _options = options.Value;
     private readonly ILogger<CheckWorkerHostedService> _logger = logger;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -44,7 +45,7 @@ public sealed class CheckWorkerHostedService(CheckJobQueue jobs, IServiceProvide
             if (message is null)
             {
                 slots.Release();
-                await Task.Delay(pollingInterval, stoppingToken);
+                await Task.Delay(pollingInterval, _timeProvider, stoppingToken);
                 continue;
             }
 
@@ -64,8 +65,9 @@ public sealed class CheckWorkerHostedService(CheckJobQueue jobs, IServiceProvide
 
     private async Task ProcessAsync(CheckJobMessage message, CancellationToken stoppingToken)
     {
-        using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        cts.CancelAfter(TimeSpan.FromMinutes(_options.Interval) - TimeSpan.FromSeconds(5));
+        TimeSpan timeout = TimeSpan.FromMinutes(_options.Interval) - TimeSpan.FromSeconds(5);
+        using CancellationTokenSource timeoutCts = new(timeout, _timeProvider);
+        using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeoutCts.Token);
 
         try
         {

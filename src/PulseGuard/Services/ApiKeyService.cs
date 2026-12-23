@@ -5,18 +5,19 @@ using System.Text;
 
 namespace PulseGuard.Services;
 
-public sealed class ApiKeyService(PulseContext context, IMemoryCache cache)
+public sealed class ApiKeyService(PulseContext context, IMemoryCache cache, TimeProvider timeProvider)
 {
     private static readonly TimeSpan s_cacheDuration = TimeSpan.FromMinutes(1);
 
     private readonly IMemoryCache _cache = cache;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     public const string KeyPrefix = "pg_";
 
     public static string ComputeHash(string key) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
     public static string Generate() => $"{KeyPrefix}{Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_')}";
 
-    public static (PulseApiKey ApiKey, string Key) Create(string label, int? validForDays)
+    public static (PulseApiKey ApiKey, string Key) Create(string label, int? validForDays, TimeProvider timeProvider)
     {
         string key = Generate();
         PulseApiKey apiKey = new()
@@ -24,7 +25,7 @@ public sealed class ApiKeyService(PulseContext context, IMemoryCache cache)
             Id = Guid.CreateVersion7().ToString("N"),
             KeyHash = ComputeHash(key),
             Label = label,
-            Created = DateTimeOffset.UtcNow,
+            Created = timeProvider.GetUtcNow(),
             ValidFor = validForDays
         };
 
@@ -64,9 +65,9 @@ public sealed class ApiKeyService(PulseContext context, IMemoryCache cache)
 
     private static string GetCacheKey(string keyHash) => $"api-key-auth:{keyHash}";
 
-    private static DateTimeOffset GetCacheExpiration(PulseApiKey apiKey)
+    private DateTimeOffset GetCacheExpiration(PulseApiKey apiKey)
     {
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = _timeProvider.GetUtcNow();
         DateTimeOffset cacheExpiration = now.Add(s_cacheDuration);
 
         if (apiKey.ValidFor is int validFor)
@@ -81,7 +82,7 @@ public sealed class ApiKeyService(PulseContext context, IMemoryCache cache)
         return cacheExpiration;
     }
 
-    private static bool IsValid(PulseApiKey apiKey)
+    private bool IsValid(PulseApiKey apiKey)
     {
         if (apiKey.ValidFor is not int validFor)
         {
@@ -90,7 +91,7 @@ public sealed class ApiKeyService(PulseContext context, IMemoryCache cache)
 
         try
         {
-            return DateTimeOffset.UtcNow < apiKey.Created.AddDays(validFor);
+            return _timeProvider.GetUtcNow() < apiKey.Created.AddDays(validFor);
         }
         catch (ArgumentOutOfRangeException)
         {

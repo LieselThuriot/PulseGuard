@@ -7,7 +7,7 @@ namespace PulseGuard.Services.Hosted;
 /// Runs on every instance: while live (SSE) listeners are connected, polls the recent pulses and forwards new results,
 /// regardless of which instance executed the check.
 /// </summary>
-public sealed class PulseEventRefreshHostedService(PulseContext context, IPulseEventService pulseEventService, ILogger<PulseEventRefreshHostedService> logger) : BackgroundService
+public sealed class PulseEventRefreshHostedService(PulseContext context, IPulseEventService pulseEventService, ILogger<PulseEventRefreshHostedService> logger, TimeProvider timeProvider) : BackgroundService
 {
     private static readonly TimeSpan s_pollInterval = TimeSpan.FromSeconds(15);
 
@@ -17,26 +17,27 @@ public sealed class PulseEventRefreshHostedService(PulseContext context, IPulseE
     private readonly PulseContext _context = context;
     private readonly IPulseEventService _pulseEventService = pulseEventService;
     private readonly ILogger<PulseEventRefreshHostedService> _logger = logger;
+    private readonly TimeProvider _timeProvider = timeProvider;
     private readonly Dictionary<string, DateTimeOffset> _sent = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        DateTimeOffset since = DateTimeOffset.UtcNow;
+        DateTimeOffset since = _timeProvider.GetUtcNow();
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            await Task.Delay(s_pollInterval, stoppingToken);
+            await Task.Delay(s_pollInterval, _timeProvider, stoppingToken);
 
             if (!_pulseEventService.HasListeners)
             {
-                since = DateTimeOffset.UtcNow;
+                since = _timeProvider.GetUtcNow();
                 _sent.Clear();
                 continue;
             }
 
             try
             {
-                DateTimeOffset now = DateTimeOffset.UtcNow;
+                DateTimeOffset now = _timeProvider.GetUtcNow();
                 List<Pulse> pulses = await _context.RecentPulses.Where(x => x.LastUpdatedTimestamp > since - s_margin).ToListAsync(stoppingToken);
                 since = now;
 

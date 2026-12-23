@@ -9,12 +9,13 @@ namespace PulseGuard.Services.Hosted;
 /// Runs on every instance. Each interval one instance claims the tick and queues one check job per pulse (and per agent group),
 /// which are executed by every instance via <see cref="CheckWorkerHostedService"/>. The same instance also runs the periodic cleanup.
 /// </summary>
-public sealed class PulseHostedService(IServiceProvider services, CheckJobQueue jobs, IOptionsMonitor<PulseOptions> options, ILogger<PulseHostedService> logger) : BackgroundService
+public sealed class PulseHostedService(IServiceProvider services, CheckJobQueue jobs, IOptionsMonitor<PulseOptions> options, ILogger<PulseHostedService> logger, TimeProvider timeProvider) : BackgroundService
 {
     private readonly IServiceProvider _services = services;
     private readonly CheckJobQueue _jobs = jobs;
     private readonly IOptionsMonitor<PulseOptions> _options = options;
     private readonly ILogger<PulseHostedService> _logger = logger;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -25,10 +26,10 @@ public sealed class PulseHostedService(IServiceProvider services, CheckJobQueue 
             PulseOptions options = _options.CurrentValue;
             int interval = options.Interval;
 
-            DateTime now = DateTime.UtcNow;
+            DateTime now = _timeProvider.GetUtcNow().UtcDateTime;
             DateTime next = new(now.Year, now.Month, now.Day, now.Hour, 0, 0, DateTimeKind.Utc);
             next = next.AddMinutes(((now.Minute / interval) + 1) * interval);
-            await Task.Delay(next - now, stoppingToken);
+            await Task.Delay(next - now, _timeProvider, stoppingToken);
 
             try
             {

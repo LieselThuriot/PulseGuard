@@ -15,19 +15,19 @@ public sealed partial class Pulse
     public partial DateTimeOffset LastUpdatedTimestamp { get; set; }
     public partial long? LastElapsedMilliseconds { get; set; }
 
-    public static Pulse From(PulseReport report)
+    public static Pulse From(PulseReport report, DateTimeOffset executionTime)
     {
-        var executionTime = DateTimeOffset.UtcNow;
+        DateTimeOffset timestamp = executionTime;
         return new()
         {
             Sqid = report.Options.Sqid,
-            ContinuationToken = CreateContinuationToken(executionTime),
+            ContinuationToken = CreateContinuationToken(timestamp),
             State = report.State,
             Message = report.Message,
             Error = report.Error,
-            Timestamp = executionTime,
-            LastUpdatedTimestamp = executionTime,
-            CreationTimestamp = executionTime
+            Timestamp = timestamp,
+            LastUpdatedTimestamp = timestamp,
+            CreationTimestamp = timestamp
         };
     }
 

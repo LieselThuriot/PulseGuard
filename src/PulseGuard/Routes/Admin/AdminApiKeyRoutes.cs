@@ -23,7 +23,7 @@ internal static class AdminApiKeyRoutes
                 key.ValidFor)));
         });
 
-        builder.MapPost("", static async Task<Results<Ok<ApiKeyCreatedResponse>, BadRequest<string>>> (ApiKeyCreationRequest request, PulseContext context, CancellationToken token) =>
+        builder.MapPost("", static async Task<Results<Ok<ApiKeyCreatedResponse>, BadRequest<string>>> (ApiKeyCreationRequest request, PulseContext context, TimeProvider timeProvider, CancellationToken token) =>
         {
             if (string.IsNullOrWhiteSpace(request.Label))
             {
@@ -45,7 +45,7 @@ internal static class AdminApiKeyRoutes
                 return TypedResults.BadRequest($"ValidForDays must be {MaxApiKeyValidityDays} or fewer.");
             }
 
-            (PulseApiKey apiKey, string key) = ApiKeyService.Create(request.Label.Trim(), request.ValidForDays);
+            (PulseApiKey apiKey, string key) = ApiKeyService.Create(request.Label.Trim(), request.ValidForDays, timeProvider);
 
             await context.Settings.AddEntityAsync(apiKey, token);
             return TypedResults.Ok(new ApiKeyCreatedResponse(apiKey.Id, key));

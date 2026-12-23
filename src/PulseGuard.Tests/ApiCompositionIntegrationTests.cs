@@ -1,19 +1,35 @@
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Net.Http.Headers;
 using PulseGuard.Infrastructure;
 using System.Net;
-using Testcontainers.Azurite;
+using System.Text.Json;
 
 namespace PulseGuard.Tests;
 
-public sealed class ApiCompositionIntegrationTests(ApiCompositionIntegrationTests.AzuriteAppFixture fixture)
-    : IClassFixture<ApiCompositionIntegrationTests.AzuriteAppFixture>
+[Collection(AzuriteCollection.Name)]
+[Trait("Category", "Integration")]
+public sealed class ApiCompositionIntegrationTests(AzuriteFixture fixture) : IAsyncLifetime
 {
+    private WebApplicationFactory<Program>? _factory;
+
+    public Task InitializeAsync()
+    {
+        _factory = fixture.CreateWebApplicationFactory();
+        return Task.CompletedTask;
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (_factory is not null)
+        {
+            await _factory.DisposeAsync();
+        }
+    }
+
     [Fact]
     public async Task WarmupEndpoint_ReturnsOkWithContentSecurityPolicyHeader()
     {
-        using HttpClient client = fixture.CreateClient();
+        using HttpClient client = _factory!.CreateClient();
 
         using HttpResponseMessage response = await client.GetAsync(HealthCheckSetup.WarmupPath);
 
@@ -25,7 +41,7 @@ public sealed class ApiCompositionIntegrationTests(ApiCompositionIntegrationTest
     [Fact]
     public async Task UserEndpoint_ReturnsOkWithNoStoreCacheControl()
     {
-        using HttpClient client = fixture.CreateClient();
+        using HttpClient client = _factory!.CreateClient();
 
         using HttpResponseMessage response = await client.GetAsync("/api/1.0/user");
 
@@ -37,55 +53,15 @@ public sealed class ApiCompositionIntegrationTests(ApiCompositionIntegrationTest
     }
 
     [Fact]
-    public async Task PulsesEndpoint_ReturnsOkWithEmptyJsonArrayOnFreshContainer()
+    public async Task PulsesEndpoint_ReturnsOkWithJsonArray()
     {
-        using HttpClient client = fixture.CreateClient();
+        using HttpClient client = _factory!.CreateClient();
 
         using HttpResponseMessage response = await client.GetAsync("/api/1.0/pulses");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         string body = await response.Content.ReadAsStringAsync();
-        Assert.Equal("[]", body);
-    }
-
-    public sealed class AzuriteAppFixture : IAsyncLifetime
-    {
-        private readonly AzuriteContainer _azurite = new AzuriteBuilder("mcr.microsoft.com/azure-storage/azurite:latest")
-            .WithCommand("--skipApiVersionCheck")
-            .Build();
-        private PulseGuardWebApplicationFactory? _factory;
-
-        public HttpClient CreateClient()
-        {
-            ObjectDisposedException.ThrowIf(_factory is null, this);
-            return _factory.CreateClient();
-        }
-
-        public async Task InitializeAsync()
-        {
-            await _azurite.StartAsync();
-            _factory = new(_azurite.GetConnectionString());
-        }
-
-        public async Task DisposeAsync()
-        {
-            if (_factory is not null)
-            {
-                await _factory.DisposeAsync();
-            }
-
-            await _azurite.DisposeAsync();
-        }
-
-        private sealed class PulseGuardWebApplicationFactory(string connectionString) : WebApplicationFactory<Program>
-        {
-            protected override void ConfigureWebHost(IWebHostBuilder builder)
-            {
-                builder.UseEnvironment("Testing");
-                builder.UseSetting("ConnectionStrings:PulseStore", connectionString);
-                builder.UseSetting("pulse:CreateStorageIfNotExists", "true");
-                builder.UseSetting("encryption:Password", "test-secret");
-            }
-        }
+        using JsonDocument doc = JsonDocument.Parse(body);
+        Assert.Equal(JsonValueKind.Array, doc.RootElement.ValueKind);
     }
 }
