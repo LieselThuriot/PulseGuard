@@ -1,9 +1,10 @@
-import { Injectable, signal, computed } from '@angular/core';
+import { Injectable, signal, computed, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { UserInfo } from '../models/user-info.model';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
+  private readonly http = inject(HttpClient);
   private readonly _userInfo = signal<UserInfo | null>(null);
   private readonly _loaded = signal(false);
 
@@ -13,7 +14,7 @@ export class AuthService {
   readonly hasCredentials = computed(() => this._userInfo()?.roles?.includes('Credentials') ?? false);
   readonly hasApiKeys = computed(() => this._userInfo()?.roles?.includes('ApiKeys') ?? false);
 
-  constructor(private readonly http: HttpClient) {
+  constructor() {
     this.loadUser();
   }
 

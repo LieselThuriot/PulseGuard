@@ -3,7 +3,6 @@ import { PulseStates, STATE_CSS_CLASSES, STATE_LABELS } from '../../models/pulse
 
 @Component({
   selector: 'app-status-badge',
-  standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './status-badge.component.html',
   styleUrl: './status-badge.component.css',

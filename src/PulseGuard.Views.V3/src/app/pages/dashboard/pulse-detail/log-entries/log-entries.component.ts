@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy, input, output, signal, OnInit } from '@angular/core';
+import { Component, ChangeDetectionStrategy, input, output, signal, OnInit, inject } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
 import { NotificationService } from '../../../../services/notification.service';
@@ -6,28 +6,25 @@ import { PulseDetailService } from '../../../../services/pulse-detail.service';
 import { PulseDetailItem } from '../../../../models/pulse-overview.model';
 import { PulseStates, STATE_CSS_CLASSES } from '../../../../models/pulse-states.enum';
 import { LoadingSpinnerComponent } from '../../../../components/loading-spinner/loading-spinner.component';
+import { formatDurationBetween } from '../../../../utils/duration.util';
 
 @Component({
   selector: 'app-log-entries',
-  standalone: true,
   imports: [LoadingSpinnerComponent, DatePipe, NgbTooltip],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './log-entries.component.html',
-  styleUrl: './log-entries.component.css',
 })
 export class LogEntriesComponent implements OnInit {
   readonly pulseId = input.required<string>();
-  readonly close = output<void>();
+  readonly closed = output<void>();
 
   readonly loading = signal(true);
   readonly entries = signal<PulseDetailItem[]>([]);
   readonly continuationToken = signal<string | undefined>(undefined);
   readonly hasMore = signal(false);
 
-  constructor(
-    private readonly detailService: PulseDetailService,
-    private readonly notifications: NotificationService,
-  ) {}
+  private readonly detailService = inject(PulseDetailService);
+  private readonly notifications = inject(NotificationService);
 
   ngOnInit(): void {
     this.loadEntries();
@@ -42,16 +39,15 @@ export class LogEntriesComponent implements OnInit {
   }
 
   formatDuration(from?: string, to?: string): string {
-    if (!from || !to) return '...';
-    const ms = new Date(to).getTime() - new Date(from).getTime();
-    if (ms < 1000) return `${ms}ms`;
-    if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
-    if (ms < 3600000) return `${Math.floor(ms / 60000)}m ${Math.floor((ms % 60000) / 1000)}s`;
-    return `${Math.floor(ms / 3600000)}h ${Math.floor((ms % 3600000) / 60000)}m`;
+    return formatDurationBetween(from, to, {
+      subSecond: true,
+      includeDays: false,
+      omitZeroSecondary: false,
+    });
   }
 
   onClose(): void {
-    this.close.emit();
+    this.closed.emit();
   }
 
   copy(value: string): void {

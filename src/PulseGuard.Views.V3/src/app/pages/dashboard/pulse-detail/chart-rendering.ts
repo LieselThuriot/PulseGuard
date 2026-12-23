@@ -90,7 +90,7 @@ export function catmullRomBeziers(
  * @param animate     When true, paths fade in with a 300 ms opacity transition.
  */
 export function appendColoredPaths(
-  group: d3.Selection<SVGGElement, any, any, any>,
+  group: d3.Selection<SVGGElement, unknown, d3.BaseType, unknown>,
   pixelPts: readonly { px: number; py: number; color: string }[],
   beziers: readonly CatmullRomBezier[],
   strokeWidth: number,
@@ -122,7 +122,7 @@ export function appendColoredPaths(
  * appended so dates and times both appear on the axis.
  */
 export function applyTimeAxis(
-  axisG: d3.Selection<SVGGElement, any, any, any>,
+  axisG: d3.Selection<SVGGElement, unknown, d3.BaseType, unknown>,
   scale: d3.ScaleTime<number, number>,
   ticks: number,
 ): void {
@@ -132,7 +132,7 @@ export function applyTimeAxis(
     spanMs > 7 * 86_400_000 ? d3.timeFormat('%b %d') :
     spanMs > 86_400_000     ? d3.timeFormat('%b %d') :
                                d3.timeFormat('%H:%M');
-  axisG.call(d3.axisBottom(scale).ticks(ticks).tickFormat(fmt as any));
+  axisG.call(d3.axisBottom(scale).ticks(ticks).tickFormat((d) => fmt(d as Date)));
   if (spanMs > 86_400_000 && spanMs <= 7 * 86_400_000) {
     axisG.selectAll<SVGTextElement, Date>('.tick text').each(function(d) {
       d3.select(this).append('tspan').attr('x', 0).attr('dy', '1.2em')
@@ -146,9 +146,9 @@ export function applyTimeAxis(
  * Returns the selection so the caller can update its position and opacity.
  */
 export function createCrosshair(
-  container: d3.Selection<SVGGElement, any, any, any>,
+  container: d3.Selection<SVGGElement, unknown, d3.BaseType, unknown>,
   height: number,
-): d3.Selection<SVGLineElement, unknown, null, undefined> {
+): d3.Selection<SVGLineElement, unknown, d3.BaseType, unknown> {
   return container.append<SVGLineElement>('line')
     .style('stroke', 'var(--pg-crosshair)')
     .attr('stroke-width', 1)
@@ -163,7 +163,7 @@ export function createCrosshair(
  * CSS uses translateY(-100%) so `top` is the tooltip's bottom edge.
  */
 export function positionTooltip(
-  tooltip: d3.Selection<HTMLDivElement, any, any, any>,
+  tooltip: d3.Selection<HTMLDivElement, unknown, d3.BaseType, unknown>,
   tooltipEl: HTMLDivElement,
   event: MouseEvent,
   html: string,
@@ -191,7 +191,7 @@ export interface BrushZoomConfig {
   /** Root SVG element — receives the zoom behavior. */
   svg: d3.Selection<SVGSVGElement, unknown, null, undefined>;
   /** Parent group where the brush <g> will be appended. */
-  brushParent: d3.Selection<SVGGElement, any, any, any>;
+  brushParent: d3.Selection<SVGGElement, unknown, d3.BaseType, unknown>;
   /** Base x scale used as the zoom-identity reference. */
   xScale: d3.ScaleTime<number, number>;
   width: number;
@@ -202,7 +202,7 @@ export interface BrushZoomConfig {
 
 export interface BrushZoomControls {
   /** The brush <g> element — attach `.overlay` mouse listeners here. */
-  brushG: d3.Selection<SVGGElement, any, any, any>;
+  brushG: d3.Selection<SVGGElement, unknown, d3.BaseType, unknown>;
   /** Returns the live x scale, updated by both brush and zoom interactions. */
   getCurrentScale: () => d3.ScaleTime<number, number>;
 }

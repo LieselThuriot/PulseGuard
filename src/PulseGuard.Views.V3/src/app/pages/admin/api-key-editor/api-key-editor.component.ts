@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AdminService } from '../../../services/admin.service';
@@ -6,7 +6,6 @@ import { NotificationService } from '../../../services/notification.service';
 
 @Component({
   selector: 'app-api-key-editor',
-  standalone: true,
   imports: [FormsModule, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './api-key-editor.component.html',
@@ -18,11 +17,9 @@ export class ApiKeyEditorComponent {
   readonly saving = signal(false);
   readonly createdKey = signal<string | null>(null);
 
-  constructor(
-    private readonly router: Router,
-    private readonly adminService: AdminService,
-    private readonly notifications: NotificationService,
-  ) {}
+  private readonly router = inject(Router);
+  private readonly adminService = inject(AdminService);
+  private readonly notifications = inject(NotificationService);
 
   create(): void {
     this.saving.set(true);

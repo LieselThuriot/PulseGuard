@@ -9,7 +9,6 @@ import { computeUptime } from '../../../../utils/uptime.util';
 
 @Component({
   selector: 'app-pulse-tree-item',
-  standalone: true,
   imports: [NgClass, NgbTooltip, HealthBarComponent, UptimeBadgeComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './pulse-tree-item.component.html',

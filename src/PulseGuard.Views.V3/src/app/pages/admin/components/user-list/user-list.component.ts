@@ -6,7 +6,6 @@ import { TimeAgoPipe } from '../../../../pipes/time-ago.pipe';
 
 @Component({
   selector: 'app-user-list',
-  standalone: true,
   imports: [RouterLink, DatePipe, TimeAgoPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './user-list.component.html',

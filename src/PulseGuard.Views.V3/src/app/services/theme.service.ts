@@ -27,7 +27,7 @@ export class ThemeService {
         // Remove all custom theme classes, then add the active one
         document.documentElement.classList.remove(...ThemeService.THEME_CLASSES);
         const themeClass = `theme-${mode}`;
-        if (ThemeService.THEME_CLASSES.includes(themeClass as any)) {
+        if ((ThemeService.THEME_CLASSES as readonly string[]).includes(themeClass)) {
           document.documentElement.classList.add(themeClass);
         }
 

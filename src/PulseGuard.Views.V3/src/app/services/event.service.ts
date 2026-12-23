@@ -1,14 +1,16 @@
-import { Injectable, signal, NgZone } from '@angular/core';
+import { Injectable, signal, NgZone, inject } from '@angular/core';
+import { Observable, Subject } from 'rxjs';
 import { PulseEventInfo } from '../models/pulse-event.model';
 import { MAX_EVENT_BUFFER } from '../constants';
 
 @Injectable({ providedIn: 'root' })
 export class EventService {
+  private readonly zone = inject(NgZone);
   private eventSource: EventSource | null = null;
+  private readonly eventSubject = new Subject<PulseEventInfo>();
+  readonly event$: Observable<PulseEventInfo> = this.eventSubject.asObservable();
   readonly events = signal<PulseEventInfo[]>([]);
   readonly connected = signal(false);
-
-  constructor(private readonly zone: NgZone) {}
 
   connect(url: string): void {
     this.disconnect();
@@ -26,6 +28,7 @@ export class EventService {
             const updated = [...list, data];
             return updated.length > MAX_EVENT_BUFFER ? updated.slice(-MAX_EVENT_BUFFER) : updated;
           });
+          this.eventSubject.next(data);
         });
       };
       this.eventSource.onerror = () => {

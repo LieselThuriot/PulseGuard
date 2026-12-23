@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { BinaryReader, WireType } from '@protobuf-ts/runtime';
+import { BinaryReader } from '@protobuf-ts/runtime';
 import { PulseCheckResultDetail, PulseDetailResultGroup, PulseAgentCheckResultDetail, PulseMetricsResultGroup } from '../models/pulse-detail.model';
 import { PulseHeatmap, PulseHeatmaps } from '../models/pulse-heatmap.model';
 import { PulseStates } from '../models/pulse-states.enum';

@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy, OnInit, signal, computed } from '@angular/core';
+import { Component, ChangeDetectionStrategy, OnInit, signal, computed, inject } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AdminService } from '../../../services/admin.service';
@@ -9,11 +9,9 @@ import { HeaderEditorComponent } from '../../../components/header-editor/header-
 
 @Component({
   selector: 'app-pulse-editor',
-  standalone: true,
   imports: [FormsModule, RouterLink, LoadingSpinnerComponent, HeaderEditorComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './pulse-editor.component.html',
-  styleUrl: './pulse-editor.component.css',
 })
 export class PulseEditorComponent implements OnInit {
   readonly loading = signal(true);
@@ -38,12 +36,10 @@ export class PulseEditorComponent implements OnInit {
 
   private configId = '';
 
-  constructor(
-    private readonly route: ActivatedRoute,
-    private readonly router: Router,
-    private readonly adminService: AdminService,
-    private readonly notifications: NotificationService,
-  ) {}
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly adminService = inject(AdminService);
+  private readonly notifications = inject(NotificationService);
 
   ngOnInit(): void {
     const tab = this.route.snapshot.queryParamMap.get('tab') ?? 'pulse';
@@ -95,7 +91,7 @@ export class PulseEditorComponent implements OnInit {
     });
   }
 
-  updateField(field: keyof PulseConfiguration, value: any): void {
+  updateField<K extends keyof PulseConfiguration>(field: K, value: PulseConfiguration[K]): void {
     this.config.update((c) => ({ ...c, [field]: value }));
     if (field === 'type' && value !== PulseCheckType.Json && value !== PulseCheckType.Contains) {
       this.config.update((c) => ({ ...c, comparisonValue: undefined }));

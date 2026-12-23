@@ -3,16 +3,16 @@
     <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
       <h2 class="h5 mb-0"><i class="bi bi-gear-fill"></i> Configuration Management</h2>
       <div class="d-flex align-items-center gap-2">
-        @if (activeTab() === 6 && hasApiKeys()) {
+        @if (activeTab() === 'api-keys' && hasApiKeys()) {
           <a [routerLink]="createEditorPath()" [queryParams]="createEditorParams()" class="btn btn-sm btn-success">
             <i class="bi bi-plus-circle"></i> Create API Key
           </a>
-        } @else if (activeTab() !== 6) {
+        } @else if (activeTab() !== 'api-keys') {
           <a [routerLink]="createEditorPath()" [queryParams]="createEditorParams()" class="btn btn-sm btn-success">
             <i class="bi bi-plus-circle"></i> Create New
           </a>
         }
-        @if (activeTab() !== 6) {
+        @if (activeTab() !== 'api-keys') {
         <div class="form-check form-switch mb-0">
           <input class="form-check-input" type="checkbox" id="filter-disabled" [checked]="showDisabledOnly()" (change)="toggleDisabledFilter()" />
           <label class="form-check-label" for="filter-disabled">Show Disabled Only</label>
@@ -26,12 +26,13 @@
       } @else {
         @let sc = sortCol();
         @let sd = sortDir();
-        @let tab = tabName();
+        @let tab = activeTab();
         @let pulses = filteredPulseConfigs();
         @let agents = filteredAgentConfigs();
         @let hooks = filteredWebhooks();
         @let users = filteredUsers();
         @let creds = filteredCredentials();
+        @let keys = filteredApiKeys();
         <div class="mb-3">
           <app-search-input (searchChange)="onSearchChange($event)" />
         </div>
@@ -39,7 +40,7 @@
         <ul ngbNav #nav="ngbNav" [activeId]="activeTab()" (activeIdChange)="onTabChange($event)" class="nav-tabs">
 
           <!-- Pulse Checks -->
-          <li [ngbNavItem]="1">
+          <li ngbNavItem="pulse">
             <button ngbNavLink>
               <i class="bi bi-activity"></i><span class="d-none d-sm-inline"> Pulse Checks</span>
               <span class="badge bg-primary ms-1">{{ pulses.length }}</span>
@@ -59,7 +60,7 @@
           </li>
 
           <!-- Agent Checks -->
-          <li [ngbNavItem]="2">
+          <li ngbNavItem="agents">
             <button ngbNavLink>
               <i class="bi bi-robot"></i><span class="d-none d-sm-inline"> Agent Checks</span>
               <span class="badge bg-info ms-1">{{ agents.length }}</span>
@@ -79,7 +80,7 @@
           </li>
 
           <!-- Webhooks -->
-          <li [ngbNavItem]="3">
+          <li ngbNavItem="webhooks">
             <button ngbNavLink>
               <i class="bi bi-send-exclamation-fill"></i><span class="d-none d-sm-inline"> Webhooks</span>
               <span class="badge bg-success ms-1">{{ hooks.length }}</span>
@@ -98,7 +99,7 @@
           </li>
 
           <!-- Users -->
-          <li [ngbNavItem]="4">
+          <li ngbNavItem="users">
             <button ngbNavLink>
               <i class="bi bi-people-fill"></i><span class="d-none d-sm-inline"> Users</span>
               <span class="badge bg-warning ms-1">{{ users.length }}</span>
@@ -115,7 +116,7 @@
 
           <!-- Credentials -->
           @if (hasCredentials()) {
-          <li [ngbNavItem]="5">
+          <li ngbNavItem="credentials">
             <button ngbNavLink>
               <i class="bi bi-key-fill"></i><span class="d-none d-sm-inline"> Credentials</span>
               <span class="badge bg-secondary ms-1">{{ creds.length }}</span>
@@ -132,14 +133,14 @@
 
           <!-- API Keys -->
           @if (hasApiKeys()) {
-          <li [ngbNavItem]="6">
+          <li ngbNavItem="api-keys">
             <button ngbNavLink>
               <i class="bi bi-shield-lock-fill"></i><span class="d-none d-sm-inline"> API Keys</span>
-              <span class="badge bg-danger ms-1">{{ apiKeys().length }}</span>
+              <span class="badge bg-danger ms-1">{{ keys.length }}</span>
             </button>
             <ng-template ngbNavContent>
               <app-api-key-list
-                [apiKeys]="filteredApiKeys()"
+                [apiKeys]="keys"
                 (deleteItem)="deleteApiKey($event)"
               />
             </ng-template>

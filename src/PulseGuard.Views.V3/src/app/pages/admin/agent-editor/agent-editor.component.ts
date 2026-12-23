@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy, OnInit, signal, computed } from '@angular/core';
+import { Component, ChangeDetectionStrategy, OnInit, signal, computed, inject } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AdminService } from '../../../services/admin.service';
@@ -9,11 +9,9 @@ import { HeaderEditorComponent } from '../../../components/header-editor/header-
 
 @Component({
   selector: 'app-agent-editor',
-  standalone: true,
   imports: [FormsModule, RouterLink, LoadingSpinnerComponent, HeaderEditorComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './agent-editor.component.html',
-  styleUrl: './agent-editor.component.css',
 })
 export class AgentEditorComponent implements OnInit {
   readonly loading = signal(true);
@@ -83,12 +81,10 @@ export class AgentEditorComponent implements OnInit {
 
   private configId = '';
 
-  constructor(
-    private readonly route: ActivatedRoute,
-    private readonly router: Router,
-    private readonly adminService: AdminService,
-    private readonly notifications: NotificationService,
-  ) {}
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly adminService = inject(AdminService);
+  private readonly notifications = inject(NotificationService);
 
   ngOnInit(): void {
     const tab = this.route.snapshot.queryParamMap.get('tab') ?? 'agents';
@@ -145,7 +141,7 @@ export class AgentEditorComponent implements OnInit {
     });
   }
 
-  updateField(field: keyof PulseAgentConfiguration, value: any): void {
+  updateField<K extends keyof PulseAgentConfiguration>(field: K, value: PulseAgentConfiguration[K]): void {
     this.config.update((c) => ({ ...c, [field]: value }));
     if (field === 'type') {
       // Clear fields that may not apply to the new type

@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy, OnInit, signal, computed } from '@angular/core';
+import { Component, ChangeDetectionStrategy, OnInit, signal, inject } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AdminService } from '../../../services/admin.service';
@@ -8,11 +8,9 @@ import { LoadingSpinnerComponent } from '../../../components/loading-spinner/loa
 
 @Component({
   selector: 'app-credential-editor',
-  standalone: true,
   imports: [FormsModule, RouterLink, LoadingSpinnerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './credential-editor.component.html',
-  styleUrl: './credential-editor.component.css',
 })
 export class CredentialEditorComponent implements OnInit {
   readonly loading = signal(true);
@@ -29,12 +27,10 @@ export class CredentialEditorComponent implements OnInit {
 
   private editId = '';
 
-  constructor(
-    private readonly route: ActivatedRoute,
-    private readonly router: Router,
-    private readonly adminService: AdminService,
-    private readonly notifications: NotificationService,
-  ) {}
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly adminService = inject(AdminService);
+  private readonly notifications = inject(NotificationService);
 
   ngOnInit(): void {
     const id = this.route.snapshot.queryParamMap.get('id');
@@ -83,18 +79,21 @@ export class CredentialEditorComponent implements OnInit {
 
     let op;
     switch (type) {
-      case CredentialType.OAuth2:
+      case CredentialType.OAuth2: {
         const o = { ...this.oauth2(), id } as OAuth2CredentialForm;
         op = this.isCreate() ? this.adminService.createOAuth2(id, o) : this.adminService.updateOAuth2(id, o);
         break;
-      case CredentialType.Basic:
+      }
+      case CredentialType.Basic: {
         const b = { ...this.basic(), id } as BasicCredentialForm;
         op = this.isCreate() ? this.adminService.createBasic(id, b) : this.adminService.updateBasic(id, b);
         break;
-      case CredentialType.ApiKey:
+      }
+      case CredentialType.ApiKey: {
         const a = { ...this.apiKey(), id } as ApiKeyCredentialForm;
         op = this.isCreate() ? this.adminService.createApiKey(id, a) : this.adminService.updateApiKey(id, a);
         break;
+      }
     }
 
     op.subscribe({
@@ -109,15 +108,15 @@ export class CredentialEditorComponent implements OnInit {
     });
   }
 
-  updateOAuth2Field(field: keyof OAuth2CredentialForm, value: any): void {
+  updateOAuth2Field<K extends keyof OAuth2CredentialForm>(field: K, value: OAuth2CredentialForm[K]): void {
     this.oauth2.update((c) => ({ ...c, [field]: value }));
   }
 
-  updateBasicField(field: keyof BasicCredentialForm, value: any): void {
+  updateBasicField<K extends keyof BasicCredentialForm>(field: K, value: BasicCredentialForm[K]): void {
     this.basic.update((c) => ({ ...c, [field]: value }));
   }
 
-  updateApiKeyField(field: keyof ApiKeyCredentialForm, value: any): void {
+  updateApiKeyField<K extends keyof ApiKeyCredentialForm>(field: K, value: ApiKeyCredentialForm[K]): void {
     this.apiKey.update((c) => ({ ...c, [field]: value }));
   }
 }

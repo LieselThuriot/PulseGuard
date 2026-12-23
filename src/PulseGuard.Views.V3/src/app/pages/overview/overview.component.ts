@@ -1,41 +1,14 @@
-import { Component, ChangeDetectionStrategy, OnInit, DestroyRef, inject, computed, signal, ViewChild, ElementRef } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { DecimalPipe } from '@angular/common';
-import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
+import { Component, ChangeDetectionStrategy, OnInit, DestroyRef, inject, computed, signal, viewChild, ElementRef } from '@angular/core';
 import { OVERVIEW_REFRESH_INTERVAL_S, TWELVE_HOURS_MS } from '../../constants';
 import { computeViewportTooltipPosition } from '../../utils/tooltip.util';
+import { formatDuration } from '../../utils/duration.util';
 import { PulseService } from '../../services/pulse.service';
 import { PulseOverviewGroupItem } from '../../models/pulse-overview.model';
 import { PulseStates, STATE_BORDER_VARS, STATE_LABELS } from '../../models/pulse-states.enum';
 import { StatusBadgeComponent } from '../../components/status-badge/status-badge.component';
 import { LoadingSpinnerComponent } from '../../components/loading-spinner/loading-spinner.component';
-import { TimeAgoPipe } from '../../pipes/time-ago.pipe';
 import { computeUptime } from '../../utils/uptime.util';
-
-interface TimelineSegment {
-  widthPercent: number;
-  color: string;
-  state: PulseStates;
-  duration: string;
-  start: string;
-  end: string;
-}
-
-interface OverviewCard {
-  id: string;
-  name: string;
-  state: PulseStates;
-  stateLabel: string;
-  message: string | undefined;
-  to: string | undefined;
-  isHealthy: boolean;
-  borderColor: string;
-  cardBackground: string;
-  incidentCount: number;
-  degradedCount: number;
-  uptimePercent: number;
-  timelineSegments: TimelineSegment[];
-}
+import { OverviewCard, OverviewCardComponent, TimelineSegment } from './overview-card/overview-card.component';
 
 interface OverviewSection {
   group: string;
@@ -44,8 +17,7 @@ interface OverviewSection {
 
 @Component({
   selector: 'app-overview',
-  standalone: true,
-  imports: [RouterLink, DecimalPipe, NgbTooltip, StatusBadgeComponent, LoadingSpinnerComponent, TimeAgoPipe],
+  imports: [StatusBadgeComponent, LoadingSpinnerComponent, OverviewCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './overview.component.html',
   styleUrl: './overview.component.css',
@@ -59,7 +31,7 @@ export class OverviewComponent implements OnInit {
   readonly compact = signal(false);
   readonly activeSegment = signal<{ segment: TimelineSegment; x: number; y: number } | null>(null);
 
-  @ViewChild('segTooltipEl') private segTooltipEl?: ElementRef<HTMLDivElement>;
+  private readonly segTooltipEl = viewChild<ElementRef<HTMLDivElement>>('segTooltipEl');
 
   readonly filterMode = signal<'all' | 'incidents' | 'issues'>('all');
   readonly filterHistory = signal(true);
@@ -112,7 +84,7 @@ export class OverviewComponent implements OnInit {
   }
 
   onSegmentHover(event: MouseEvent, segment: TimelineSegment): void {
-    const { x, y } = computeViewportTooltipPosition(event, this.segTooltipEl?.nativeElement, 160, 90);
+    const { x, y } = computeViewportTooltipPosition(event, this.segTooltipEl()?.nativeElement, 160, 90);
     this.activeSegment.set({ segment, x, y });
   }
 
@@ -172,26 +144,13 @@ export class OverviewComponent implements OnInit {
           widthPercent: (visibleMs / totalSpan) * 100,
           color: STATE_BORDER_VARS[m.state],
           state: m.state,
-          duration: this.#formatDuration(fullMs),
+          duration: formatDuration(fullMs),
           start: this.#formatDate(actualFrom),
           end: this.#formatDate(to),
         };
       });
 
     return segments;
-  }
-
-  #formatDuration(ms: number): string {
-    const totalSeconds = Math.floor(ms / 1000);
-    const days = Math.floor(totalSeconds / 86400);
-    const hours = Math.floor((totalSeconds % 86400) / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
-
-    if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
-    if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
-    if (minutes > 0) return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
-    return `${seconds}s`;
   }
 
   #formatDate(timestamp: number): string {

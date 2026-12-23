@@ -4,7 +4,6 @@ import { CredentialEntry } from '../../../../models/admin.model';
 
 @Component({
   selector: 'app-credential-list',
-  standalone: true,
   imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './credential-list.component.html',

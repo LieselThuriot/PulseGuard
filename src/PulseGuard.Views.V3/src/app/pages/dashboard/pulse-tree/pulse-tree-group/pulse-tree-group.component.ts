@@ -8,7 +8,6 @@ import { PulseStates, STATE_TEXT_CLASSES } from '../../../../models/pulse-states
 
 @Component({
   selector: 'app-pulse-tree-group',
-  standalone: true,
   imports: [NgClass, NgbCollapse, NgbTooltip, HealthBarComponent, PulseTreeItemComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './pulse-tree-group.component.html',

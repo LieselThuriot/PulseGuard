@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
+import { ActivatedRouteSnapshot, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -7,12 +7,11 @@ import { adminGuard } from './admin.guard';
 import { firstValueFrom, Observable } from 'rxjs';
 import { Component } from '@angular/core';
 
-@Component({ standalone: true, template: '' })
+@Component({ template: '' })
 class TestRouteComponent {}
 
 describe('adminGuard', () => {
   let httpTesting: HttpTestingController;
-  let router: Router;
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -27,7 +26,6 @@ describe('adminGuard', () => {
     });
 
     httpTesting = TestBed.inject(HttpTestingController);
-    router = TestBed.inject(Router);
   });
 
   afterEach(() => {

@@ -3,7 +3,6 @@
 } @else if (detailData(); as detail) {
   @let dec = decimation();
   @let pct = percentile();
-  @let s = stats();
   @let items = filteredItems();
   @let deps = deployments();
   @let archived = archivedLoading();
@@ -39,7 +38,7 @@
         <div class="col-6 col-lg-3 mt-2 mt-lg-0">
           <div class="input-group input-group-sm">
             <label class="input-group-text" for="decimation-select">M</label>
-            <select class="form-select" id="decimation-select" (change)="onDecimationChange(+$any($event.target).value)">
+            <select #decSelect class="form-select" id="decimation-select" (change)="onDecimationChange(+decSelect.value)">
               <option [value]="5"  [selected]="dec === 5">5 minutes</option>
               <option [value]="15" [selected]="dec === 15">15 minutes</option>
               <option [value]="60" [selected]="dec === 60">1 hour</option>
@@ -54,7 +53,7 @@
         <div class="col-6 col-lg-3 mt-2 mt-lg-0">
           <div class="input-group input-group-sm">
             <label class="input-group-text" for="percentile-select"><i class="bi bi-percent"></i></label>
-            <select class="form-select" id="percentile-select" (change)="onPercentileChange(+$any($event.target).value)">
+            <select #pctSelect class="form-select" id="percentile-select" (change)="onPercentileChange(+pctSelect.value)">
               <option [value]="50"  [selected]="pct === 50">P50</option>
               <option [value]="75"  [selected]="pct === 75">P75</option>
               <option [value]="90"  [selected]="pct === 90">P90</option>
@@ -76,42 +75,14 @@
 
       <!-- Stats cards -->
       <div class="row g-2 mb-2">
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="card h-100">
-            <div class="card-header"><i class="bi bi-stopwatch me-2"></i>Average</div>
-            <div class="card-body"><p class="card-text">{{ s.average }}</p></div>
+        @for (stat of stats(); track stat.label) {
+          <div class="col-6 col-md-4 col-lg-2">
+            <div class="card h-100">
+              <div class="card-header"><i class="bi {{ stat.icon }} me-2"></i>{{ stat.label }}</div>
+              <div class="card-body"><p [class]="stat.colorClass ? 'card-text ' + stat.colorClass : 'card-text'">{{ stat.value }}</p></div>
+            </div>
           </div>
-        </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="card h-100">
-            <div class="card-header"><i class="bi bi-speedometer2 me-2"></i>Slowest</div>
-            <div class="card-body"><p class="card-text">{{ s.slowest }}</p></div>
-          </div>
-        </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="card h-100">
-            <div class="card-header"><i class="bi bi-check-all me-2"></i>Uptime</div>
-            <div class="card-body"><p class="card-text">{{ s.uptime }}</p></div>
-          </div>
-        </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="card h-100">
-            <div class="card-header"><i class="bi bi-bug me-2"></i>Error Rate</div>
-            <div class="card-body"><p class="card-text">{{ s.errorRate }}</p></div>
-          </div>
-        </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="card h-100">
-            <div class="card-header"><i class="bi bi-clock-history me-2"></i>Time-out Rate</div>
-            <div class="card-body"><p class="card-text">{{ s.timeoutRate }}</p></div>
-          </div>
-        </div>
-        <div class="col-6 col-md-4 col-lg-2">
-          <div class="card h-100">
-            <div class="card-header"><i class="bi bi-arrow-down-up me-2"></i>Volatility</div>
-            <div class="card-body"><p class="card-text">{{ s.volatility }}</p></div>
-          </div>
-        </div>
+        }
       </div>
 
       <!-- Response chart -->
@@ -148,12 +119,18 @@
 
   <!-- Offcanvas panels -->
   @if (showLogs()) {
-    <app-log-entries [pulseId]="pid" (close)="showLogs.set(false)" />
+    @defer (on immediate) {
+      <app-log-entries [pulseId]="pid" (closed)="showLogs.set(false)" />
+    }
   }
   @if (showLive()) {
-    <app-live-pulse [pulseId]="pid" [overlayIds]="overlayIds()" (close)="showLive.set(false)" />
+    @defer (on immediate) {
+      <app-live-pulse [pulseId]="pid" [overlayIds]="overlayIds()" (closed)="showLive.set(false)" />
+    }
   }
   @if (showForecast()) {
-    <app-forecast [items]="detail.items" [archivedLoading]="archived" (close)="showForecast.set(false)" />
+    @defer (on immediate) {
+      <app-forecast [items]="detail.items" [archivedLoading]="archived" (closed)="showForecast.set(false)" />
+    }
   }
 }

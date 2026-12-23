@@ -9,7 +9,6 @@ import { PulseService } from '../../services/pulse.service';
 
 @Component({
   selector: 'app-dashboard',
-  standalone: true,
   imports: [RouterOutlet, PulseTreeComponent, PulseDetailComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './dashboard.component.html',
@@ -19,8 +18,9 @@ export class DashboardComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly pulseService = inject(PulseService);
 
-  constructor(protected readonly pulseService: PulseService) {
+  constructor() {
     // Keep URL in sync whenever the selection changes (skip initial value)
     toObservable(this.pulseService.selectedPulseId)
       .pipe(skip(1), takeUntilDestroyed(this.destroyRef))

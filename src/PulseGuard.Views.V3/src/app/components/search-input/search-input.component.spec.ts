@@ -121,4 +121,15 @@ describe('SearchInputComponent', () => {
     expect(spy).toHaveBeenCalledTimes(2);
     expect(spy).toHaveBeenLastCalledWith('');
   });
+
+  it('should clear pending debounce timer on destroy', () => {
+    const spy = vi.fn();
+    component.searchChange.subscribe(spy);
+
+    component.onInput('pending');
+    fixture.destroy();
+    vi.advanceTimersByTime(300);
+
+    expect(spy).not.toHaveBeenCalled();
+  });
 });

@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy, signal } from '@angular/core';
+import { Component, ChangeDetectionStrategy, signal, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
@@ -9,7 +9,6 @@ export interface RenameDialogResult {
 
 @Component({
   selector: 'app-rename-dialog',
-  standalone: true,
   imports: [FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './rename-dialog.component.html',
@@ -23,7 +22,7 @@ export class RenameDialogComponent {
   group = signal('');
   name = signal('');
 
-  constructor(public readonly modal: NgbActiveModal) {}
+  readonly modal = inject(NgbActiveModal);
 
   save(): void {
     if (!this.name().trim()) return;

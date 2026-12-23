@@ -1,6 +1,7 @@
 import { Injectable, inject, OnDestroy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { firstValueFrom } from 'rxjs';
 import { UpdateAvailableDialogComponent } from '../components/update-available-dialog/update-available-dialog.component';
 import { VERSION_POLL_INTERVAL_MS } from '../constants';
 
@@ -46,9 +47,7 @@ export class VersionCheckService implements OnDestroy {
   }
 
   private fetchVersion(): Promise<string | null> {
-    return this.http
-      .get<{ version: string }>('version')
-      .toPromise()
+    return firstValueFrom(this.http.get<{ version: string }>('version'))
       .then((response) => response?.version ?? null)
       .catch(() => null);
   }

@@ -100,6 +100,23 @@ describe('EventService', () => {
     expect(service.events().length).toBeLessThanOrEqual(MAX_EVENT_BUFFER);
   });
 
+  it('should keep emitting on event$ past MAX_EVENT_BUFFER', () => {
+    const receivedIds: string[] = [];
+    const sub = service.event$.subscribe((evt) => receivedIds.push(evt.id));
+
+    service.connect('test-url');
+    const total = MAX_EVENT_BUFFER + 50;
+    for (let i = 0; i < total; i++) {
+      const event = { data: JSON.stringify({ id: String(i), group: 'G', name: 'N', state: 'Healthy', creation: '', elapsedMilliseconds: i }) };
+      mockEventSource.onmessage!(new MessageEvent('message', event));
+    }
+
+    expect(receivedIds).toHaveLength(total);
+    expect(receivedIds[receivedIds.length - 1]).toBe(String(total - 1));
+    expect(service.events()).toHaveLength(MAX_EVENT_BUFFER);
+    sub.unsubscribe();
+  });
+
   it('should clean up on disconnect', () => {
     service.connect('test-url');
     service.disconnect();

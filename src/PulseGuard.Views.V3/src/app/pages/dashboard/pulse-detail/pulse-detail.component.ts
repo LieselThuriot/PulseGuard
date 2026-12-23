@@ -1,6 +1,6 @@
-import { Component, ChangeDetectionStrategy, input, output, signal, computed, OnDestroy, inject } from '@angular/core';
+import { Component, ChangeDetectionStrategy, input, output, signal, computed, inject, DestroyRef } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { combineLatest, forkJoin, of, Subject, switchMap, takeUntil, catchError, distinctUntilChanged, map } from 'rxjs';
 import { PulseDetailService } from '../../../services/pulse-detail.service';
 import { PulseCheckResultDetail, PulseDetailResultGroup, PulseMetricsResultGroup, OverlayData } from '../../../models/pulse-detail.model';
@@ -18,10 +18,11 @@ import { StatusBadgeComponent } from '../../../components/status-badge/status-ba
 import { LoadingSpinnerComponent } from '../../../components/loading-spinner/loading-spinner.component';
 import { DateRangeSelectorComponent, DateRange } from '../../../components/date-range-selector/date-range-selector.component';
 import { DEFAULT_DECIMATION, DEFAULT_PERCENTILE } from '../../../constants';
+import { computePulseStats } from './pulse-stats.util';
+import { updateUrlQueryParams } from '../../../utils/url-query-params.util';
 
 @Component({
   selector: 'app-pulse-detail',
-  standalone: true,
   imports: [
     ResponseChartComponent,
     MetricsChartComponent,
@@ -38,12 +39,14 @@ import { DEFAULT_DECIMATION, DEFAULT_PERCENTILE } from '../../../constants';
   templateUrl: './pulse-detail.component.html',
   styleUrl: './pulse-detail.component.css',
 })
-export class PulseDetailComponent implements OnDestroy {
+export class PulseDetailComponent {
   readonly pulseId = input.required<string>();
   readonly deselect = output<void>();
 
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly detailService = inject(PulseDetailService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly loading = signal(true);
   readonly detailData = signal<PulseDetailResultGroup | null>(null);
@@ -98,41 +101,16 @@ export class PulseDetailComponent implements OnDestroy {
     return data.items.filter((i) => i.timestamp >= from && i.timestamp <= to);
   });
 
-  readonly stats = computed(() => {
-    const items = this.filteredItems();
-    if (!items.length) return { slowest: '...', average: '...', uptime: '...', errorRate: '...', timeoutRate: '...', volatility: '...' };
+  readonly stats = computed(() => computePulseStats(this.filteredItems()));
 
-    const withElapsed = items.filter((i) => i.elapsedMilliseconds != null && i.elapsedMilliseconds > 0);
-    const avgMs = withElapsed.length > 0
-      ? withElapsed.reduce((sum, i) => sum + (i.elapsedMilliseconds ?? 0), 0) / withElapsed.length
-      : 0;
-    const average = avgMs > 0 ? `${avgMs.toFixed(0)} ms` : 'N/A';
+  private readonly cancelArchived$ = new Subject<void>();
 
-    const maxMs = withElapsed.reduce((m, i) => Math.max(m, i.elapsedMilliseconds ?? 0), 0);
-    const slowest = maxMs > 0 ? `${maxMs.toFixed(0)} ms` : 'N/A';
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.cancelArchived$.next();
+      this.cancelArchived$.complete();
+    });
 
-    const total = items.length;
-    const healthy = items.filter((i) => i.state === PulseStates.Healthy).length;
-    const unhealthy = items.filter((i) => i.state === PulseStates.Unhealthy).length;
-    const timedOut = items.filter((i) => i.state === PulseStates.TimedOut).length;
-
-    const uptime = `${((healthy / total) * 100).toFixed(2)}%`;
-    const errorRate = `${((unhealthy / total) * 100).toFixed(2)}%`;
-    const timeoutRate = `${((timedOut / total) * 100).toFixed(2)}%`;
-
-    // Volatility: count of state transitions divided by total
-    let transitions = 0;
-    for (let i = 1; i < items.length; i++) {
-      if (items[i].state !== items[i - 1].state) transitions++;
-    }
-    const volatility = total > 1 ? `${((transitions / (total - 1)) * 100).toFixed(2)}%` : 'N/A';
-
-    return { slowest, average, uptime, errorRate, timeoutRate, volatility };
-  });
-
-  private readonly destroy$ = new Subject<void>();
-
-  constructor(private readonly detailService: PulseDetailService) {
     combineLatest([
       toObservable(this.pulseId),
       this.route.queryParamMap.pipe(
@@ -142,6 +120,7 @@ export class PulseDetailComponent implements OnDestroy {
     ])
       .pipe(
         switchMap(([id, _overlayKey]) => {
+          this.cancelArchived$.next();
           this.loading.set(true);
           this.detailData.set(null);
           this.metricsData.set(null);
@@ -168,7 +147,7 @@ export class PulseDetailComponent implements OnDestroy {
             overlayDetails: overlayObs,
           });
         }),
-        takeUntil(this.destroy$),
+        takeUntilDestroyed(),
       )
       .subscribe({
         next: (result) => {
@@ -187,16 +166,11 @@ export class PulseDetailComponent implements OnDestroy {
       });
   }
 
-  ngOnDestroy(): void {
-    this.destroy$.next();
-    this.destroy$.complete();
-  }
-
   onDateRangeChange(range: DateRange): void {
     this.dateRange.set(range);
 
     // If extending into archived range and not yet merged, reload with archived
-    if (!this.archivedMerged()) {
+    if (!this.archivedMerged() && !this.archivedLoading()) {
       const midnight = new Date();
       midnight.setUTCHours(0, 0, 0, 0);
       if (range.from.getTime() < midnight.getTime() || range.from.getTime() === 0) {
@@ -208,22 +182,16 @@ export class PulseDetailComponent implements OnDestroy {
 
   onDecimationChange(value: number): void {
     this.decimation.set(value);
-    this.syncParamToUrl('decimation', String(value), String(DEFAULT_DECIMATION));
+    updateUrlQueryParams(this.router, {
+      decimation: value === DEFAULT_DECIMATION ? null : String(value),
+    });
   }
 
   onPercentileChange(value: number): void {
     this.percentile.set(value);
-    this.syncParamToUrl('percentile', String(value), String(DEFAULT_PERCENTILE));
-  }
-
-  private syncParamToUrl(key: string, value: string, defaultValue: string): void {
-    const urlTree = this.router.parseUrl(this.router.url);
-    if (value === defaultValue) {
-      delete urlTree.queryParams[key];
-    } else {
-      urlTree.queryParams[key] = value;
-    }
-    this.router.navigateByUrl(urlTree, { replaceUrl: true });
+    updateUrlQueryParams(this.router, {
+      percentile: value === DEFAULT_PERCENTILE ? null : String(value),
+    });
   }
 
   onHeatmapDayClicked(dayKey: string): void {
@@ -232,14 +200,10 @@ export class PulseDetailComponent implements OnDestroy {
     const range: DateRange = { from, to };
     this.externalDateRange.set(range);
     this.onDateRangeChange(range);
-    this.syncRangeToUrl(from, to);
-  }
-
-  private syncRangeToUrl(from: Date, to: Date): void {
-    const urlTree = this.router.parseUrl(this.router.url);
-    urlTree.queryParams['from'] = from.toISOString();
-    urlTree.queryParams['to'] = to.toISOString();
-    this.router.navigateByUrl(urlTree, { replaceUrl: true });
+    updateUrlQueryParams(this.router, {
+      from: from.toISOString(),
+      to: to.toISOString(),
+    });
   }
 
   openForecast(): void {
@@ -251,6 +215,8 @@ export class PulseDetailComponent implements OnDestroy {
   }
 
   private loadArchivedData(id: string): void {
+    this.cancelArchived$.next();
+
     const overlayIds = this.overlayIds();
     const overlayArchivedObs = overlayIds.length > 0
       ? forkJoin(overlayIds.map(oid => this.detailService.getArchivedDetails(oid).pipe(catchError(() => of(null)))))
@@ -261,9 +227,14 @@ export class PulseDetailComponent implements OnDestroy {
       archivedMetrics: this.detailService.getArchivedMetrics(id).pipe(catchError(() => of(null))),
       archivedOverlays: overlayArchivedObs,
     })
-      .pipe(takeUntil(this.destroy$))
+      .pipe(
+        takeUntil(this.cancelArchived$),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe({
         next: (archived) => {
+          if (id !== this.pulseId()) return;
+
           const current = this.detailData();
           if (archived.archivedDetails && current) {
             this.detailData.set({
@@ -293,7 +264,11 @@ export class PulseDetailComponent implements OnDestroy {
           this.archivedMerged.set(true);
           this.archivedLoading.set(false);
         },
-        error: () => this.archivedLoading.set(false),
+        error: () => {
+          if (id === this.pulseId()) {
+            this.archivedLoading.set(false);
+          }
+        },
       });
   }
 }

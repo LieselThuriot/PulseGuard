@@ -5,10 +5,8 @@ import { ToastContainerComponent } from './components/toast-container/toast-cont
 
 @Component({
   selector: 'app-root',
-  standalone: true,
   imports: [RouterOutlet, NavbarComponent, ToastContainerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
-  styleUrl: './app.css',
 })
-export class App {}
+export class AppComponent {}

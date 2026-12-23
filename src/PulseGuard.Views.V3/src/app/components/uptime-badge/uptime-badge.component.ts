@@ -3,11 +3,9 @@ import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
 
 @Component({
   selector: 'app-uptime-badge',
-  standalone: true,
   imports: [NgbTooltip],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './uptime-badge.component.html',
-  styleUrl: './uptime-badge.component.css',
 })
 export class UptimeBadgeComponent {
   readonly percentage = input.required<number>();

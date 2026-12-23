@@ -1,7 +1,8 @@
-import { Component, ChangeDetectionStrategy, output, input, signal, effect, OnInit, inject } from '@angular/core';
+import { Component, ChangeDetectionStrategy, output, input, linkedSignal, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
+import { updateUrlQueryParams } from '../../utils/url-query-params.util';
 
 export interface DateRange {
   from: Date;
@@ -25,7 +26,6 @@ function toLocalInputValue(d: Date): string {
 
 @Component({
   selector: 'app-date-range-selector',
-  standalone: true,
   imports: [FormsModule, NgbDropdownModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './date-range-selector.component.html',
@@ -36,20 +36,18 @@ export class DateRangeSelectorComponent implements OnInit {
   readonly setRange = input<DateRange | null>(null);
 
   readonly presets = PRESETS;
-  readonly activeLabel = signal('today');
-  readonly fromValue = signal('');
-  readonly toValue = signal('');
-
-  constructor() {
-    effect(() => {
-      const range = this.setRange();
-      if (range) {
-        this.fromValue.set(toLocalInputValue(range.from));
-        this.toValue.set(toLocalInputValue(range.to));
-        this.activeLabel.set('custom');
-      }
-    });
-  }
+  readonly activeLabel = linkedSignal<DateRange | null, string>({
+    source: this.setRange,
+    computation: (range, previous) => range ? 'custom' : (previous?.value ?? 'today'),
+  });
+  readonly fromValue = linkedSignal<DateRange | null, string>({
+    source: this.setRange,
+    computation: (range, previous) => range ? toLocalInputValue(range.from) : (previous?.value ?? ''),
+  });
+  readonly toValue = linkedSignal<DateRange | null, string>({
+    source: this.setRange,
+    computation: (range, previous) => range ? toLocalInputValue(range.to) : (previous?.value ?? ''),
+  });
 
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -130,15 +128,12 @@ export class DateRangeSelectorComponent implements OnInit {
   }
 
   private emit(from: Date, to: Date): void {
-    const urlTree = this.router.parseUrl(this.router.url);
-    if (this.activeLabel() === 'today') {
-      delete urlTree.queryParams['from'];
-      delete urlTree.queryParams['to'];
-    } else {
-      urlTree.queryParams['from'] = from.toISOString();
-      urlTree.queryParams['to'] = to.toISOString();
-    }
-    this.router.navigateByUrl(urlTree, { replaceUrl: true });
+    updateUrlQueryParams(
+      this.router,
+      this.activeLabel() === 'today'
+        ? { from: null, to: null }
+        : { from: from.toISOString(), to: to.toISOString() },
+    );
     this.rangeChange.emit({ from, to });
   }
 }

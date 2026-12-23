@@ -68,21 +68,6 @@ describe('AdminService', () => {
       req.flush(null);
     });
 
-    it('deletePulseConfiguration should delegate to deletePulseConfig (same URL and verb)', () => {
-      service.deletePulseConfiguration('my-id').subscribe();
-      const req = httpTesting.expectOne('api/1.0/admin/configurations/pulse/my-id');
-      expect(req.request.method).toBe('DELETE');
-      req.flush(null);
-    });
-
-    it('togglePulseConfig should PUT with { enabled } in the request body', () => {
-      service.togglePulseConfig('my-id', true).subscribe();
-      const req = httpTesting.expectOne('api/1.0/admin/configurations/pulse/my-id');
-      expect(req.request.method).toBe('PUT');
-      expect(req.request.body).toEqual({ enabled: true });
-      req.flush(null);
-    });
-
     it('togglePulseEnabled should append the boolean to the URL with a null body', () => {
       service.togglePulseEnabled('my-id', false).subscribe();
       const req = httpTesting.expectOne('api/1.0/admin/configurations/pulse/my-id/false');
@@ -130,8 +115,8 @@ describe('AdminService', () => {
       req.flush(null);
     });
 
-    it('deleteAgentConfiguration should DELETE with both id and type in the URL', () => {
-      service.deleteAgentConfiguration('my-id', 'MyType').subscribe();
+    it('deleteAgentConfig should DELETE with both id and type in the URL', () => {
+      service.deleteAgentConfig('my-id', 'MyType').subscribe();
       const req = httpTesting.expectOne('api/1.0/admin/configurations/agent/my-id/MyType');
       expect(req.request.method).toBe('DELETE');
       req.flush(null);

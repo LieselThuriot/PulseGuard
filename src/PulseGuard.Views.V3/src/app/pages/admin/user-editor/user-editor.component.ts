@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy, OnInit, signal } from '@angular/core';
+import { Component, ChangeDetectionStrategy, OnInit, signal, inject } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AdminService } from '../../../services/admin.service';
@@ -8,11 +8,9 @@ import { StringListEditorComponent } from '../../../components/string-list-edito
 
 @Component({
   selector: 'app-user-editor',
-  standalone: true,
   imports: [FormsModule, RouterLink, LoadingSpinnerComponent, StringListEditorComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './user-editor.component.html',
-  styleUrl: './user-editor.component.css',
 })
 export class UserEditorComponent implements OnInit {
   readonly loading = signal(true);
@@ -26,12 +24,10 @@ export class UserEditorComponent implements OnInit {
 
   private editId = '';
 
-  constructor(
-    private readonly route: ActivatedRoute,
-    private readonly router: Router,
-    private readonly adminService: AdminService,
-    private readonly notifications: NotificationService,
-  ) {}
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly adminService = inject(AdminService);
+  private readonly notifications = inject(NotificationService);
 
   ngOnInit(): void {
     const tab = this.route.snapshot.queryParamMap.get('tab') ?? 'users';

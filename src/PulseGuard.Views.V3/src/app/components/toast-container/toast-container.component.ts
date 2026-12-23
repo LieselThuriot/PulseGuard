@@ -1,17 +1,15 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { Component, ChangeDetectionStrategy, inject } from '@angular/core';
 import { NgbToast } from '@ng-bootstrap/ng-bootstrap';
 import { NotificationService } from '../../services/notification.service';
 
 @Component({
   selector: 'app-toast-container',
-  standalone: true,
   imports: [NgbToast],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './toast-container.component.html',
-  styleUrl: './toast-container.component.css',
 })
 export class ToastContainerComponent {
-  constructor(protected readonly notifications: NotificationService) {}
+  protected readonly notifications = inject(NotificationService);
 
   getIcon(type: string): string {
     switch (type) {

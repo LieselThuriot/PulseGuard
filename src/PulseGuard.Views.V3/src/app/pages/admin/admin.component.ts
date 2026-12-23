@@ -1,6 +1,7 @@
-import { Component, ChangeDetectionStrategy, signal, OnInit, computed, NgZone, DestroyRef, inject } from '@angular/core';
+import { Component, ChangeDetectionStrategy, signal, WritableSignal, OnInit, computed, NgZone, DestroyRef, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { Observable, catchError, finalize, forkJoin, of } from 'rxjs';
 import { NgbNav, NgbNavItem, NgbNavContent, NgbNavOutlet, NgbNavLinkButton, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { AdminService } from '../../services/admin.service';
 import { AuthService } from '../../services/auth.service';
@@ -16,20 +17,25 @@ import { WebhookListComponent } from './components/webhook-list/webhook-list.com
 import { UserListComponent } from './components/user-list/user-list.component';
 import { CredentialListComponent } from './components/credential-list/credential-list.component';
 import { ApiKeyListComponent } from './components/api-key-list/api-key-list.component';
+import { SortColumn, SortDir } from './admin-table.util';
 
-type SortColumn = 'group' | 'name' | 'id';
-type SortDir = 'asc' | 'desc';
+export type AdminTab = 'pulse' | 'agents' | 'webhooks' | 'users' | 'credentials' | 'api-keys';
 
-const TAB_NAMES: Record<number, string> = { 1: 'pulse', 2: 'agents', 3: 'webhooks', 4: 'users', 5: 'credentials', 6: 'api-keys' };
-const TAB_IDS: Record<string, number> = { pulse: 1, agents: 2, webhooks: 3, users: 4, credentials: 5, 'api-keys': 6 };
-const EDITOR_PATHS: Record<number, string> = {
-  1: '/admin/pulse-editor', 2: '/admin/agent-editor', 3: '/admin/webhook-editor',
-  4: '/admin/user-editor', 5: '/admin/credential-editor', 6: '/admin/api-key-editor',
+const ADMIN_TAB_CONFIG: Record<AdminTab, { editorPath: string }> = {
+  pulse: { editorPath: '/admin/pulse-editor' },
+  agents: { editorPath: '/admin/agent-editor' },
+  webhooks: { editorPath: '/admin/webhook-editor' },
+  users: { editorPath: '/admin/user-editor' },
+  credentials: { editorPath: '/admin/credential-editor' },
+  'api-keys': { editorPath: '/admin/api-key-editor' },
 };
+
+function isAdminTab(value: string): value is AdminTab {
+  return Object.prototype.hasOwnProperty.call(ADMIN_TAB_CONFIG, value);
+}
 
 @Component({
   selector: 'app-admin',
-  standalone: true,
   imports: [RouterLink, NgbNav, NgbNavItem, NgbNavContent, NgbNavOutlet, NgbNavLinkButton, SearchInputComponent, LoadingSpinnerComponent, PulseListComponent, AgentListComponent, WebhookListComponent, UserListComponent, CredentialListComponent, ApiKeyListComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './admin.component.html',
@@ -39,13 +45,12 @@ export class AdminComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly loading = signal(true);
-  readonly activeTab = signal(1);
+  readonly activeTab = signal<AdminTab>('pulse');
   readonly searchQuery = signal('');
   readonly showDisabledOnly = signal(false);
 
-  readonly tabName = computed(() => TAB_NAMES[this.activeTab()] ?? 'pulse');
-  readonly createEditorPath = computed(() => EDITOR_PATHS[this.activeTab()] ?? '/admin/pulse-editor');
-  readonly createEditorParams = computed(() => ({ mode: 'create', tab: this.tabName() }));
+  readonly createEditorPath = computed(() => ADMIN_TAB_CONFIG[this.activeTab()].editorPath);
+  readonly createEditorParams = computed(() => ({ mode: 'create', tab: this.activeTab() }));
 
   readonly sortCol = signal<SortColumn>('group');
   readonly sortDir = signal<SortDir>('asc');
@@ -115,25 +120,23 @@ export class AdminComponent implements OnInit {
   readonly hasCredentials = this.authService.hasCredentials;
   readonly hasApiKeys = this.authService.hasApiKeys;
 
-  constructor(
-    private readonly adminService: AdminService,
-    private readonly modal: NgbModal,
-    private readonly notifications: NotificationService,
-    private readonly zone: NgZone,
-    private readonly route: ActivatedRoute,
-    private readonly router: Router,
-  ) {}
+  private readonly adminService = inject(AdminService);
+  private readonly modal = inject(NgbModal);
+  private readonly notifications = inject(NotificationService);
+  private readonly zone = inject(NgZone);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
 
   ngOnInit(): void {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const tab = params.get('tab') ?? 'pulse';
-      this.activeTab.set(TAB_IDS[tab] ?? 1);
+      this.activeTab.set(isAdminTab(tab) ? tab : 'pulse');
     });
     this.loadAll();
   }
 
-  onTabChange(id: number): void {
-    this.router.navigate(['/admin', TAB_NAMES[id] ?? 'pulse']);
+  onTabChange(tab: AdminTab): void {
+    this.router.navigate(['/admin', tab]);
   }
 
   onSearchChange(query: string): void {
@@ -153,31 +156,48 @@ export class AdminComponent implements OnInit {
     }
   }
 
-  sortIcon(col: SortColumn): string {
-    if (this.sortCol() !== col) return 'bi-chevron-expand';
-    return this.sortDir() === 'asc' ? 'bi-chevron-up' : 'bi-chevron-down';
-  }
-
   // ── Enable toggles ──────────────────────────────────────────────────────────
 
   togglePulse(config: PulseEntry, enabled: boolean): void {
-    this.adminService.togglePulseEnabled(config.id, enabled).subscribe({
-      next: () => this.pulseConfigs.update((list) => list.map((c) => c.id === config.id ? { ...c, enabled } : c)),
-      error: () => this.notifications.error('Failed to update pulse check.'),
-    });
+    this.toggleEnabled(
+      this.adminService.togglePulseEnabled(config.id, enabled),
+      this.pulseConfigs,
+      config.id,
+      enabled,
+      'Failed to update pulse check.',
+    );
   }
 
   toggleAgent(config: PulseEntry, enabled: boolean): void {
-    this.adminService.toggleAgentConfig(config.id, config.subType, enabled).subscribe({
-      next: () => this.agentConfigs.update((list) => list.map((c) => c.id === config.id ? { ...c, enabled } : c)),
-      error: () => this.notifications.error('Failed to update agent check.'),
-    });
+    this.toggleEnabled(
+      this.adminService.toggleAgentConfig(config.id, config.subType, enabled),
+      this.agentConfigs,
+      config.id,
+      enabled,
+      'Failed to update agent check.',
+    );
   }
 
   toggleWebhook(webhook: WebhookEntry, enabled: boolean): void {
-    this.adminService.toggleWebhook(webhook.id, enabled).subscribe({
-      next: () => this.webhooks.update((list) => list.map((w) => w.id === webhook.id ? { ...w, enabled } : w)),
-      error: () => this.notifications.error('Failed to update webhook.'),
+    this.toggleEnabled(
+      this.adminService.toggleWebhook(webhook.id, enabled),
+      this.webhooks,
+      webhook.id,
+      enabled,
+      'Failed to update webhook.',
+    );
+  }
+
+  private toggleEnabled<T extends { id: string; enabled?: boolean }>(
+    request$: Observable<unknown>,
+    target: WritableSignal<T[]>,
+    id: string,
+    enabled: boolean,
+    errorMessage: string,
+  ): void {
+    request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => target.update((list) => list.map((item) => item.id === id ? { ...item, enabled } : item)),
+      error: () => this.notifications.error(errorMessage),
     });
   }
 
@@ -190,7 +210,7 @@ export class AdminComponent implements OnInit {
     ref.componentInstance.group.set(config.group ?? '');
     ref.componentInstance.name.set(config.name);
     ref.result.then((result) => this.zone.run(() => {
-      this.adminService.renameConfig(config.id, result).subscribe({
+      this.adminService.renameConfig(config.id, result).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: () => {
           const update = (list: PulseEntry[]) =>
             list.map((c) => c.id === config.id ? { ...c, group: result.group ?? c.group, name: result.name } : c);
@@ -212,7 +232,7 @@ export class AdminComponent implements OnInit {
     ref.componentInstance.label = 'User';
     ref.componentInstance.name.set(user.nickname ?? '');
     ref.result.then((result) => this.zone.run(() => {
-      this.adminService.renameUser(user.id, result.name).subscribe({
+      this.adminService.renameUser(user.id, result.name).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: () => {
           this.users.update((list) => list.map((u) => u.id === user.id ? { ...u, nickname: result.name } : u));
           this.notifications.success('User renamed successfully.');
@@ -225,90 +245,81 @@ export class AdminComponent implements OnInit {
   // ── Delete ──────────────────────────────────────────────────────────────────
 
   deletePulseConfig(id: string): void {
-    const ref = this.modal.open(ConfirmDialogComponent);
-    ref.result.then((confirmed) => {
-      if (confirmed) {
-        this.adminService.deletePulseConfiguration(id).subscribe({
-          next: () => {
-            this.pulseConfigs.update((list) => list.filter((c) => c.id !== id));
-            this.notifications.success('Pulse configuration deleted.');
-          },
-          error: () => this.notifications.error('Failed to delete pulse configuration.'),
-        });
-      }
-    }).catch(() => {});
+    this.confirmDelete(
+      () => this.adminService.deletePulseConfig(id),
+      this.pulseConfigs,
+      id,
+      'Pulse configuration deleted.',
+      'Failed to delete pulse configuration.',
+    );
   }
 
   deleteAgentConfig(config: PulseEntry): void {
-    const ref = this.modal.open(ConfirmDialogComponent);
-    ref.result.then((confirmed) => {
-      if (confirmed) {
-        this.adminService.deleteAgentConfig(config.id, config.subType).subscribe({
-          next: () => {
-            this.agentConfigs.update((list) => list.filter((c) => c.id !== config.id));
-            this.notifications.success('Agent configuration deleted.');
-          },
-          error: () => this.notifications.error('Failed to delete agent configuration.'),
-        });
-      }
-    }).catch(() => {});
+    this.confirmDelete(
+      () => this.adminService.deleteAgentConfig(config.id, config.subType),
+      this.agentConfigs,
+      config.id,
+      'Agent configuration deleted.',
+      'Failed to delete agent configuration.',
+    );
   }
 
   deleteWebhook(id: string): void {
-    const ref = this.modal.open(ConfirmDialogComponent);
-    ref.result.then((confirmed) => {
-      if (confirmed) {
-        this.adminService.deleteWebhook(id).subscribe({
-          next: () => {
-            this.webhooks.update((list) => list.filter((w) => w.id !== id));
-            this.notifications.success('Webhook deleted.');
-          },
-          error: () => this.notifications.error('Failed to delete webhook.'),
-        });
-      }
-    }).catch(() => {});
+    this.confirmDelete(
+      () => this.adminService.deleteWebhook(id),
+      this.webhooks,
+      id,
+      'Webhook deleted.',
+      'Failed to delete webhook.',
+    );
   }
 
   deleteUser(id: string): void {
-    const ref = this.modal.open(ConfirmDialogComponent);
-    ref.result.then((confirmed) => {
-      if (confirmed) {
-        this.adminService.deleteUser(id).subscribe({
-          next: () => {
-            this.users.update((list) => list.filter((u) => u.id !== id));
-            this.notifications.success('User deleted.');
-          },
-          error: () => this.notifications.error('Failed to delete user.'),
-        });
-      }
-    }).catch(() => {});
+    this.confirmDelete(
+      () => this.adminService.deleteUser(id),
+      this.users,
+      id,
+      'User deleted.',
+      'Failed to delete user.',
+    );
   }
 
   deleteCredential(cred: CredentialEntry): void {
-    const ref = this.modal.open(ConfirmDialogComponent);
-    ref.result.then((confirmed) => {
-      if (confirmed) {
-        this.adminService.deleteCredential(cred).subscribe({
-          next: () => {
-            this.credentials.update((list) => list.filter((c: CredentialEntry) => c.id !== cred.id));
-            this.notifications.success('Credential deleted.');
-          },
-          error: () => this.notifications.error('Failed to delete credential.'),
-        });
-      }
-    }).catch(() => {});
+    this.confirmDelete(
+      () => this.adminService.deleteCredential(cred),
+      this.credentials,
+      cred.id,
+      'Credential deleted.',
+      'Failed to delete credential.',
+    );
   }
 
   deleteApiKey(apiKey: AdminApiKeyEntry): void {
+    this.confirmDelete(
+      () => this.adminService.deleteAdminApiKey(apiKey.id),
+      this.apiKeys,
+      apiKey.id,
+      'API key revoked.',
+      'Failed to revoke API key.',
+    );
+  }
+
+  private confirmDelete<T extends { id: string }>(
+    requestFactory: () => Observable<unknown>,
+    target: WritableSignal<T[]>,
+    id: string,
+    successMessage: string,
+    errorMessage: string,
+  ): void {
     const ref = this.modal.open(ConfirmDialogComponent);
     ref.result.then((confirmed) => {
       if (confirmed) {
-        this.adminService.deleteAdminApiKey(apiKey.id).subscribe({
+        requestFactory().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
           next: () => {
-            this.apiKeys.update((list) => list.filter((key) => key.id !== apiKey.id));
-            this.notifications.success('API key revoked.');
+            target.update((list) => list.filter((item) => item.id !== id));
+            this.notifications.success(successMessage);
           },
-          error: () => this.notifications.error('Failed to revoke API key.'),
+          error: () => this.notifications.error(errorMessage),
         });
       }
     }).catch(() => {});
@@ -316,35 +327,37 @@ export class AdminComponent implements OnInit {
 
   private loadAll(): void {
     this.loading.set(true);
-    this.adminService.getConfigurations().subscribe({
-      next: (data) => {
-        this.pulseConfigs.set(data.filter((c) => c.type === PulseEntryType.Normal));
-        this.agentConfigs.set(data.filter((c) => c.type === PulseEntryType.Agent));
-      },
-    });
-    this.adminService.getWebhooks().subscribe({
-      next: (data) => this.webhooks.set(data),
-    });
-    this.adminService.getUsers().subscribe({
-      next: (data) => {
-        this.users.set(data);
-        if (!this.hasCredentials()) this.loading.set(false);
-      },
-    });
-    if (this.hasCredentials()) {
-      this.adminService.getCredentials().subscribe({
-        next: (data) => {
-          this.credentials.set(data);
-          this.loading.set(false);
-        },
-        error: () => this.loading.set(false),
+    forkJoin({
+      configurations: this.adminService.getConfigurations().pipe(catchError(() => of([] as PulseEntry[]))),
+      webhooks: this.adminService.getWebhooks().pipe(catchError(() => of([] as WebhookEntry[]))),
+      users: this.adminService.getUsers().pipe(catchError(() => of([] as UserEntry[]))),
+      credentials: this.hasCredentials()
+        ? this.adminService.getCredentials().pipe(catchError(() => of([] as CredentialEntry[])))
+        : of(null),
+      apiKeys: this.hasApiKeys()
+        ? this.adminService.getAdminApiKeys().pipe(
+            catchError(() => {
+              this.notifications.error('Failed to load API keys.');
+              return of([] as AdminApiKeyEntry[]);
+            }),
+          )
+        : of(null),
+    })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.loading.set(false)),
+      )
+      .subscribe((result) => {
+        this.pulseConfigs.set(result.configurations.filter((c) => c.type === PulseEntryType.Normal));
+        this.agentConfigs.set(result.configurations.filter((c) => c.type === PulseEntryType.Agent));
+        this.webhooks.set(result.webhooks);
+        this.users.set(result.users);
+        if (result.credentials !== null) {
+          this.credentials.set(result.credentials);
+        }
+        if (result.apiKeys !== null) {
+          this.apiKeys.set(result.apiKeys);
+        }
       });
-    }
-    if (this.hasApiKeys()) {
-      this.adminService.getAdminApiKeys().subscribe({
-        next: (data) => this.apiKeys.set(data),
-        error: () => this.notifications.error('Failed to load API keys.'),
-      });
-    }
   }
 }

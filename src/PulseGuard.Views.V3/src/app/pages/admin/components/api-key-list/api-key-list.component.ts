@@ -4,7 +4,6 @@ import { AdminApiKeyEntry } from '../../../../models/admin.model';
 
 @Component({
   selector: 'app-api-key-list',
-  standalone: true,
   imports: [DatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './api-key-list.component.html',

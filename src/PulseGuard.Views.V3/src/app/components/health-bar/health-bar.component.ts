@@ -17,7 +17,6 @@ interface HealthBucket {
 
 @Component({
   selector: 'app-health-bar',
-  standalone: true,
   imports: [NgbTooltip],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './health-bar.component.html',

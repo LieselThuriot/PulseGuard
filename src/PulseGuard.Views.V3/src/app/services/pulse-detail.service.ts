@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { Observable, map, retry, timer } from 'rxjs';
 import { PulseDetailResultGroup, PulseMetricsResultGroup } from '../models/pulse-detail.model';
@@ -13,10 +13,8 @@ const suppressNotFound = () => new HttpContext().set(SUPPRESS_NOT_FOUND, true);
 export class PulseDetailService {
   private readonly retryConfig = { count: 1, delay: (_err: unknown, retryCount: number) => timer(retryCount * 1000) } as const;
 
-  constructor(
-    private readonly http: HttpClient,
-    private readonly proto: ProtobufService,
-  ) {}
+  private readonly http = inject(HttpClient);
+  private readonly proto = inject(ProtobufService);
 
   getDetails(id: string): Observable<PulseDetailResultGroup> {
     return this.http

@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
@@ -10,7 +10,7 @@ import {
 
 @Injectable({ providedIn: 'root' })
 export class AdminService {
-  constructor(private readonly http: HttpClient) {}
+  private readonly http = inject(HttpClient);
 
   // Configurations
   getConfigurations(): Observable<PulseEntry[]> {
@@ -33,14 +33,6 @@ export class AdminService {
     return this.http.delete<void>(`api/1.0/admin/configurations/pulse/${encodeURIComponent(id)}`);
   }
 
-  deletePulseConfiguration(id: string): Observable<void> {
-    return this.deletePulseConfig(id);
-  }
-
-  togglePulseConfig(id: string, enabled: boolean): Observable<void> {
-    return this.http.put<void>(`api/1.0/admin/configurations/pulse/${encodeURIComponent(id)}`, { enabled });
-  }
-
   getAgentConfig(id: string, type: string): Observable<PulseAgentConfiguration> {
     return this.http.get<PulseAgentConfiguration>(`api/1.0/admin/configurations/agent/${encodeURIComponent(id)}/${encodeURIComponent(type)}`);
   }
@@ -55,10 +47,6 @@ export class AdminService {
 
   deleteAgentConfig(id: string, type: string): Observable<void> {
     return this.http.delete<void>(`api/1.0/admin/configurations/agent/${encodeURIComponent(id)}/${encodeURIComponent(type)}`);
-  }
-
-  deleteAgentConfiguration(id: string, type: string): Observable<void> {
-    return this.deleteAgentConfig(id, type);
   }
 
   toggleAgentConfig(id: string, subType: string, enabled: boolean): Observable<void> {

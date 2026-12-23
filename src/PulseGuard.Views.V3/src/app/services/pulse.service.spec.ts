@@ -120,6 +120,37 @@ describe('PulseService', () => {
       expect(req.request.method).toBe('GET');
       req.flush([]);
     });
+
+    it('should cancel a previous in-flight request when loadOverview is called again', () => {
+      service.loadOverview();
+      const firstReq = httpTesting.expectOne('api/1.0/pulses');
+
+      service.loadOverview();
+      expect(firstReq.cancelled).toBe(true);
+
+      const secondReq = httpTesting.expectOne('api/1.0/pulses');
+      secondReq.flush([{ group: 'Latest', items: [] }]);
+      expect(service.overview()).toEqual([{ group: 'Latest', items: [] }]);
+      expect(service.loading()).toBe(false);
+    });
+
+    it('should not mutate the response arrays in place when sorting', () => {
+      service.loadOverview();
+      const items = [
+        { id: '2', name: 'Zebra', items: [] },
+        { id: '1', name: 'Alpha', items: [] },
+      ];
+      const data: PulseOverviewGroup[] = [
+        { group: 'Beta', items },
+        { group: 'Alpha', items: [] },
+      ];
+      httpTesting.expectOne('api/1.0/pulses').flush(data);
+
+      expect(data.map((g) => g.group)).toEqual(['Beta', 'Alpha']);
+      expect(items.map((i) => i.name)).toEqual(['Zebra', 'Alpha']);
+      expect(service.overview().map((g) => g.group)).toEqual(['Alpha', 'Beta']);
+      expect(service.overview()[1].items.map((i) => i.name)).toEqual(['Alpha', 'Zebra']);
+    });
   });
 
   describe('selectPulse / deselectPulse', () => {

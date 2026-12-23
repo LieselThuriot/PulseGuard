@@ -1,13 +1,13 @@
 import {
   Component, ChangeDetectionStrategy, input, output, signal,
-  Injector, inject, AfterViewInit, ViewChild, ElementRef, OnDestroy,
+  inject, viewChild, ElementRef, effect, DestroyRef,
 } from '@angular/core';
 import { PulseHeatmaps, PulseHeatmap } from '../../../../models/pulse-heatmap.model';
 import { PulseDeployment } from '../../../../models/pulse-overview.model';
 import { PulseStates, STATE_LABELS } from '../../../../models/pulse-states.enum';
 import { StatusBadgeComponent } from '../../../../components/status-badge/status-badge.component';
-import { effect } from '@angular/core';
 import { computeViewportTooltipPosition } from '../../../../utils/tooltip.util';
+import { createChartRenderScheduler } from '../chart-lifecycle';
 
 interface TooltipRow {
   label: PulseStates;
@@ -38,20 +38,19 @@ interface CellHit {
 
 @Component({
   selector: 'app-heatmap',
-  standalone: true,
   imports: [StatusBadgeComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './heatmap.component.html',
   styleUrl: './heatmap.component.css',
 })
-export class HeatmapComponent implements AfterViewInit, OnDestroy {
+export class HeatmapComponent {
   readonly data = input.required<PulseHeatmaps>();
   readonly deployments = input<PulseDeployment[]>([]);
 
   protected readonly stateLabels = STATE_LABELS;
 
-  @ViewChild('heatmapCanvas') canvasRef!: ElementRef<HTMLCanvasElement>;
-  @ViewChild('tooltipEl') tooltipEl?: ElementRef<HTMLDivElement>;
+  private readonly canvasRef = viewChild<ElementRef<HTMLCanvasElement>>('heatmapCanvas');
+  private readonly tooltipEl = viewChild<ElementRef<HTMLDivElement>>('tooltipEl');
 
   readonly tooltipVisible = signal(false);
   readonly tooltipX = signal(0);
@@ -66,43 +65,33 @@ export class HeatmapComponent implements AfterViewInit, OnDestroy {
   private readonly TOP_AXIS = 18;
 
   private hitMap: CellHit[] = [];
-  private themeObserver: MutationObserver | null = null;
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly scheduler = createChartRenderScheduler(() => this.drawCanvas());
 
-  private readonly injector = inject(Injector);
-
-  ngAfterViewInit(): void {
+  constructor() {
     effect(() => {
+      const canvas = this.canvasRef()?.nativeElement;
       this.data();
       this.deployments();
-      this.drawCanvas();
-    }, { injector: this.injector });
+      if (canvas) {
+        this.scheduler.schedule();
+      }
+    });
 
     // Redraw when theme changes (data-bs-theme attribute or theme-matrix class)
-    this.themeObserver = new MutationObserver(() => this.drawCanvas());
-    this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme', 'class'] });
-  }
-
-  ngOnDestroy(): void {
-    this.themeObserver?.disconnect();
+    if (typeof MutationObserver !== 'undefined') {
+      const themeObserver = new MutationObserver(() => this.scheduler.schedule());
+      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme', 'class'] });
+      this.destroyRef.onDestroy(() => themeObserver.disconnect());
+    }
   }
 
   onMouseMove(event: MouseEvent): void {
-    const canvas = this.canvasRef?.nativeElement;
-    if (!canvas) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const mx = (event.clientX - rect.left) * scaleX;
-    const my = (event.clientY - rect.top) * scaleY;
-
-    const cs = this.CELL_SIZE;
-    const cg = this.CELL_GAP;
-    const hit = this.hitMap.find(h => mx >= h.x && mx <= h.x + cs + cg && my >= h.y && my <= h.y + cs + cg);
+    const hit = this.hitTest(event);
 
     if (hit) {
       this.tooltipData.set(hit.tooltipData);
-      const { x, y } = computeViewportTooltipPosition(event, this.tooltipEl?.nativeElement, 200, 120);
+      const { x, y } = computeViewportTooltipPosition(event, this.tooltipEl()?.nativeElement, 200, 120);
       this.tooltipX.set(x);
       this.tooltipY.set(y);
       this.tooltipVisible.set(true);
@@ -116,8 +105,15 @@ export class HeatmapComponent implements AfterViewInit, OnDestroy {
   }
 
   onCanvasClick(event: MouseEvent): void {
-    const canvas = this.canvasRef?.nativeElement;
-    if (!canvas) return;
+    const hit = this.hitTest(event);
+    if (hit) {
+      this.dayClicked.emit(hit.dayKey);
+    }
+  }
+
+  private hitTest(event: MouseEvent): CellHit | undefined {
+    const canvas = this.canvasRef()?.nativeElement;
+    if (!canvas) return undefined;
 
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
@@ -127,14 +123,11 @@ export class HeatmapComponent implements AfterViewInit, OnDestroy {
 
     const cs = this.CELL_SIZE;
     const cg = this.CELL_GAP;
-    const hit = this.hitMap.find(h => mx >= h.x && mx <= h.x + cs + cg && my >= h.y && my <= h.y + cs + cg);
-    if (hit) {
-      this.dayClicked.emit(hit.dayKey);
-    }
+    return this.hitMap.find((h) => mx >= h.x && mx <= h.x + cs + cg && my >= h.y && my <= h.y + cs + cg);
   }
 
   private drawCanvas(): void {
-    const canvas = this.canvasRef?.nativeElement;
+    const canvas = this.canvasRef()?.nativeElement;
     if (!canvas) return;
 
     const data = this.data();
@@ -312,7 +305,7 @@ export class HeatmapComponent implements AfterViewInit, OnDestroy {
     const healthyPct = counts.Healthy / total;
 
     let state: PulseStates = PulseStates.Degraded;
-    let intensity = 0.5;
+    let intensity: number;
 
     if (unhealthyPct >= timedOutPct && unhealthyPct >= 0.02) {
       state = PulseStates.Unhealthy;

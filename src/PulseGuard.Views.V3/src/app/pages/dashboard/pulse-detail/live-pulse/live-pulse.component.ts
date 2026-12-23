@@ -1,12 +1,15 @@
 import {
   Component, ChangeDetectionStrategy, input, output, signal,
-  OnInit, OnDestroy, AfterViewInit, ViewChild, ElementRef, Injector, inject, effect,
+  OnInit, viewChild, ElementRef, inject, effect, DestroyRef,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { filter } from 'rxjs';
 import * as d3 from 'd3';
 import { EventService } from '../../../../services/event.service';
 import { PulseStates, STATE_COLORS } from '../../../../models/pulse-states.enum';
 import { LIVE_PULSE_MAX_POINTS, OVERLAY_COLORS } from '../../../../constants';
 import { appendColoredPaths, catmullRomBeziers, createCrosshair, positionTooltip } from '../chart-rendering';
+import { createChartRenderScheduler } from '../chart-lifecycle';
 
 interface LivePoint {
   timestamp: number;
@@ -17,37 +20,48 @@ interface LivePoint {
 
 @Component({
   selector: 'app-live-pulse',
-  standalone: true,
   imports: [],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './live-pulse.component.html',
   styleUrl: './live-pulse.component.css',
 })
-export class LivePulseComponent implements OnInit, AfterViewInit, OnDestroy {
+export class LivePulseComponent implements OnInit {
   readonly pulseId = input.required<string>();
   readonly overlayIds = input<string[]>([]);
-  readonly close = output<void>();
+  readonly closed = output<void>();
 
-  @ViewChild('chart') chartRef!: ElementRef<SVGSVGElement>;
-  @ViewChild('tooltip') tooltipRef!: ElementRef<HTMLDivElement>;
+  private readonly chartRef = viewChild<ElementRef<SVGSVGElement>>('chart');
+  private readonly tooltipRef = viewChild<ElementRef<HTMLDivElement>>('tooltip');
 
   readonly points = signal<LivePoint[]>([]);
   readonly connected = signal(false);
 
-  private readonly injector = inject(Injector);
-  private _processedCount = 0;
-  private _interval: ReturnType<typeof setInterval> | null = null;
-  private _renderFrameId: number | null = null;
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly scheduler = createChartRenderScheduler(() => this.render());
   private readonly _pulseLabels = new Map<string, string>();
+  private readonly eventService = inject(EventService);
 
-  constructor(private readonly eventService: EventService) {}
+  constructor() {
+    effect(() => {
+      this.connected.set(this.eventService.connected());
+    });
+
+    effect(() => {
+      const svgEl = this.chartRef()?.nativeElement;
+      this.scheduler.observeResize(svgEl?.parentElement);
+      this.points();
+      if (svgEl) {
+        this.scheduler.schedule();
+      }
+    });
+
+    this.destroyRef.onDestroy(() => this.eventService.disconnect());
+  }
 
   ngOnInit(): void {
     const overlayIds = this.overlayIds();
     const hasOverlays = overlayIds.length > 0;
     const allIds = new Set([this.pulseId(), ...overlayIds]);
-
-    this._processedCount = 0;
 
     if (hasOverlays) {
       this.eventService.connectAll();
@@ -55,64 +69,37 @@ export class LivePulseComponent implements OnInit, AfterViewInit, OnDestroy {
       this.eventService.connectApplication(this.pulseId());
     }
 
-    this._interval = setInterval(() => {
-      const evts = this.eventService.events();
-      if (evts.length > this._processedCount) {
-        const newEvts = evts.slice(this._processedCount);
-        this._processedCount = evts.length;
-
-        const newPoints: LivePoint[] = newEvts
-          .filter(evt => !hasOverlays || allIds.has(evt.id))
-          .map(evt => {
-            if (!this._pulseLabels.has(evt.id)) {
-              this._pulseLabels.set(evt.id, evt.group ? `${evt.group} > ${evt.name}` : evt.name);
-            }
-            return {
-              timestamp: Date.now(),
-              elapsedMs: evt.elapsedMilliseconds ?? 0,
-              state: evt.state ?? PulseStates.Unknown,
-              pulseId: evt.id,
-            };
-          });
-
-        if (newPoints.length > 0) {
-          this.points.update(pts => {
-            const updated = [...pts, ...newPoints];
-            return updated.length > LIVE_PULSE_MAX_POINTS ? updated.slice(-LIVE_PULSE_MAX_POINTS) : updated;
-          });
-          this.connected.set(true);
+    this.eventService.event$
+      .pipe(
+        filter((evt) => !hasOverlays || allIds.has(evt.id)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((evt) => {
+        if (!this._pulseLabels.has(evt.id)) {
+          this._pulseLabels.set(evt.id, evt.group ? `${evt.group} > ${evt.name}` : evt.name);
         }
-      }
-    }, 500);
-  }
 
-  ngAfterViewInit(): void {
-    effect(() => {
-      this.points();
-      this.scheduleRender();
-    }, { injector: this.injector });
-  }
+        const newPoint: LivePoint = {
+          timestamp: Date.now(),
+          elapsedMs: evt.elapsedMilliseconds ?? 0,
+          state: evt.state ?? PulseStates.Unknown,
+          pulseId: evt.id,
+        };
 
-  ngOnDestroy(): void {
-    this.eventService.disconnect();
-    if (this._interval) clearInterval(this._interval);
-    if (this._renderFrameId !== null) cancelAnimationFrame(this._renderFrameId);
-  }
-
-  private scheduleRender(): void {
-    if (this._renderFrameId !== null) cancelAnimationFrame(this._renderFrameId);
-    this._renderFrameId = requestAnimationFrame(() => {
-      this._renderFrameId = null;
-      this.render();
-    });
+        this.points.update((pts) => {
+          const updated = [...pts, newPoint];
+          return updated.length > LIVE_PULSE_MAX_POINTS ? updated.slice(-LIVE_PULSE_MAX_POINTS) : updated;
+        });
+        this.connected.set(true);
+      });
   }
 
   onClose(): void {
-    this.close.emit();
+    this.closed.emit();
   }
 
   private render(): void {
-    const svgEl = this.chartRef?.nativeElement;
+    const svgEl = this.chartRef()?.nativeElement;
     if (!svgEl) return;
 
     const pts = this.points();
@@ -152,8 +139,9 @@ export class LivePulseComponent implements OnInit, AfterViewInit, OnDestroy {
     const yMax = (d3.max(pts, (p) => p.elapsedMs) ?? 0) * 1.1;
     const yScale = d3.scaleLinear().domain([0, yMax]).range([height, 0]).nice();
 
+    const formatTime = d3.timeFormat('%H:%M:%S');
     g.append('g').attr('transform', `translate(0,${height})`)
-      .call(d3.axisBottom(xScale).ticks(6).tickFormat(d3.timeFormat('%H:%M:%S') as any));
+      .call(d3.axisBottom(xScale).ticks(6).tickFormat((d) => formatTime(d as Date)));
     g.append('g').call(d3.axisLeft(yScale).ticks(5));
 
     // Main pulse: state-colored segments
@@ -265,7 +253,7 @@ export class LivePulseComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     // Tooltip
-    const tooltipEl = this.tooltipRef?.nativeElement;
+    const tooltipEl = this.tooltipRef()?.nativeElement;
     if (tooltipEl) {
       const tooltip = d3.select(tooltipEl);
       const bisect = d3.bisector<LivePoint, number>((p) => p.timestamp).center;

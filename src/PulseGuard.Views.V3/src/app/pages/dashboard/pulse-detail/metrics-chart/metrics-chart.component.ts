@@ -1,12 +1,13 @@
 import {
   Component, ChangeDetectionStrategy, input, computed,
-  ViewChild, ElementRef, effect, Injector, inject, AfterViewInit, OnDestroy,
+  viewChild, ElementRef, effect,
 } from '@angular/core';
 import * as d3 from 'd3';
 import { PulseMetricsResultGroup, PulseAgentCheckResultDetail } from '../../../../models/pulse-detail.model';
 import { DateRange } from '../../../../components/date-range-selector/date-range-selector.component';
 import { groupByTimeBucket, calculatePercentile } from '../chart-utils';
 import { applyTimeAxis, createCrosshair, positionTooltip, setupBrushAndZoom } from '../chart-rendering';
+import { createChartRenderScheduler } from '../chart-lifecycle';
 
 interface MetricBucket {
   timestamp: number;
@@ -15,28 +16,26 @@ interface MetricBucket {
 
 @Component({
   selector: 'app-metrics-chart',
-  standalone: true,
   imports: [],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './metrics-chart.component.html',
   styleUrl: './metrics-chart.component.css',
 })
-export class MetricsChartComponent implements AfterViewInit, OnDestroy {
+export class MetricsChartComponent {
   readonly metrics = input.required<PulseMetricsResultGroup>();
   readonly decimation = input(15);
   readonly percentile = input(99);
   readonly dateRange = input<DateRange | null>(null);
 
-  @ViewChild('cpuChart') cpuRef!: ElementRef<SVGSVGElement>;
-  @ViewChild('memChart') memRef!: ElementRef<SVGSVGElement>;
-  @ViewChild('ioChart') ioRef!: ElementRef<SVGSVGElement>;
-  @ViewChild('cpuTooltip') cpuTooltipRef!: ElementRef<HTMLDivElement>;
-  @ViewChild('memTooltip') memTooltipRef!: ElementRef<HTMLDivElement>;
-  @ViewChild('ioTooltip') ioTooltipRef!: ElementRef<HTMLDivElement>;
+  private readonly containerRef = viewChild<ElementRef<HTMLDivElement>>('metricsContainer');
+  private readonly cpuRef = viewChild<ElementRef<SVGSVGElement>>('cpuChart');
+  private readonly memRef = viewChild<ElementRef<SVGSVGElement>>('memChart');
+  private readonly ioRef = viewChild<ElementRef<SVGSVGElement>>('ioChart');
+  private readonly cpuTooltipRef = viewChild<ElementRef<HTMLDivElement>>('cpuTooltip');
+  private readonly memTooltipRef = viewChild<ElementRef<HTMLDivElement>>('memTooltip');
+  private readonly ioTooltipRef = viewChild<ElementRef<HTMLDivElement>>('ioTooltip');
 
-  private readonly injector = inject(Injector);
-  private resizeObserver: ResizeObserver | null = null;
-  private renderFrameId: number | null = null;
+  private readonly scheduler = createChartRenderScheduler(() => this.renderAll());
 
   readonly filteredItems = computed<PulseAgentCheckResultDetail[]>(() => {
     const items = this.metrics().items;
@@ -51,30 +50,16 @@ export class MetricsChartComponent implements AfterViewInit, OnDestroy {
   readonly hasMemory = computed(() => this.filteredItems().some((i) => i.memory != null));
   readonly hasIo = computed(() => this.filteredItems().some((i) => i.inputOutput != null));
 
-  ngAfterViewInit(): void {
+  constructor() {
     effect(() => {
+      this.scheduler.observeResize(this.containerRef()?.nativeElement);
       this.filteredItems();
       this.decimation();
       this.percentile();
-      this.scheduleRender();
-    }, { injector: this.injector });
-
-    this.resizeObserver = new ResizeObserver(() => this.scheduleRender());
-    if (this.cpuRef?.nativeElement.parentElement) {
-      this.resizeObserver.observe(this.cpuRef.nativeElement.parentElement!);
-    }
-  }
-
-  ngOnDestroy(): void {
-    this.resizeObserver?.disconnect();
-    if (this.renderFrameId !== null) cancelAnimationFrame(this.renderFrameId);
-  }
-
-  private scheduleRender(): void {
-    if (this.renderFrameId !== null) cancelAnimationFrame(this.renderFrameId);
-    this.renderFrameId = requestAnimationFrame(() => {
-      this.renderFrameId = null;
-      this.renderAll();
+      this.cpuRef();
+      this.memRef();
+      this.ioRef();
+      this.scheduler.schedule();
     });
   }
 
@@ -82,17 +67,20 @@ export class MetricsChartComponent implements AfterViewInit, OnDestroy {
     const items = this.filteredItems();
     const dec = this.decimation();
     const pct = this.percentile();
-    if (this.hasCpu() && this.cpuRef) {
+    const cpuEl = this.cpuRef()?.nativeElement;
+    if (this.hasCpu() && cpuEl) {
       const data = this.buildBuckets(items, 'cpu', dec, pct);
-      this.renderChart(this.cpuRef.nativeElement, this.cpuTooltipRef?.nativeElement, data, 'CPU', '%', 'var(--pg-metric-cpu)', 'var(--pg-metric-cpu-fill)');
+      this.renderChart(cpuEl, this.cpuTooltipRef()?.nativeElement, data, 'CPU', '%', 'var(--pg-metric-cpu)', 'var(--pg-metric-cpu-fill)');
     }
-    if (this.hasMemory() && this.memRef) {
+    const memEl = this.memRef()?.nativeElement;
+    if (this.hasMemory() && memEl) {
       const data = this.buildBuckets(items, 'memory', dec, pct);
-      this.renderChart(this.memRef.nativeElement, this.memTooltipRef?.nativeElement, data, 'Memory', '%', 'var(--pg-metric-memory)', 'var(--pg-metric-memory-fill)');
+      this.renderChart(memEl, this.memTooltipRef()?.nativeElement, data, 'Memory', '%', 'var(--pg-metric-memory)', 'var(--pg-metric-memory-fill)');
     }
-    if (this.hasIo() && this.ioRef) {
+    const ioEl = this.ioRef()?.nativeElement;
+    if (this.hasIo() && ioEl) {
       const data = this.buildBuckets(items, 'io', dec, pct);
-      this.renderChart(this.ioRef.nativeElement, this.ioTooltipRef?.nativeElement, data, 'I/O', 'MB/s', 'var(--pg-metric-io)', 'var(--pg-metric-io-fill)');
+      this.renderChart(ioEl, this.ioTooltipRef()?.nativeElement, data, 'I/O', 'MB/s', 'var(--pg-metric-io)', 'var(--pg-metric-io-fill)');
     }
   }
 

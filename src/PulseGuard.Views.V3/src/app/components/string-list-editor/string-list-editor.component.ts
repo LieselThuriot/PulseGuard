@@ -1,9 +1,8 @@
-import { Component, ChangeDetectionStrategy, input, output, signal, effect } from '@angular/core';
+import { Component, ChangeDetectionStrategy, input, output, linkedSignal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 @Component({
   selector: 'app-string-list-editor',
-  standalone: true,
   imports: [FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './string-list-editor.component.html',
@@ -14,14 +13,10 @@ export class StringListEditorComponent {
   readonly addLabel = input('Add');
   readonly valueChange = output<string[]>();
 
-  readonly items = signal<string[]>([]);
-
-  constructor() {
-    effect(() => {
-      const v = this.value();
-      this.items.set(Array.isArray(v) ? [...v] : []);
-    });
-  }
+  readonly items = linkedSignal<string[], string[]>({
+    source: this.value,
+    computation: (v) => Array.isArray(v) ? [...v] : [],
+  });
 
   add(): void {
     this.items.update((items) => [...items, '']);

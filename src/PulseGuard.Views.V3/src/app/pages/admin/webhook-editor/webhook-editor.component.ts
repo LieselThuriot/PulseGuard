@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy, OnInit, signal } from '@angular/core';
+import { Component, ChangeDetectionStrategy, OnInit, signal, inject } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AdminService } from '../../../services/admin.service';
@@ -8,11 +8,9 @@ import { LoadingSpinnerComponent } from '../../../components/loading-spinner/loa
 
 @Component({
   selector: 'app-webhook-editor',
-  standalone: true,
   imports: [FormsModule, RouterLink, LoadingSpinnerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './webhook-editor.component.html',
-  styleUrl: './webhook-editor.component.css',
 })
 export class WebhookEditorComponent implements OnInit {
   readonly loading = signal(true);
@@ -32,12 +30,10 @@ export class WebhookEditorComponent implements OnInit {
 
   private webhookId = '';
 
-  constructor(
-    private readonly route: ActivatedRoute,
-    private readonly router: Router,
-    private readonly adminService: AdminService,
-    private readonly notifications: NotificationService,
-  ) {}
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly adminService = inject(AdminService);
+  private readonly notifications = inject(NotificationService);
 
   ngOnInit(): void {
     const tab = this.route.snapshot.queryParamMap.get('tab') ?? 'webhooks';
@@ -86,7 +82,7 @@ export class WebhookEditorComponent implements OnInit {
     });
   }
 
-  updateField(field: keyof Webhook, value: any): void {
+  updateField<K extends keyof Webhook>(field: K, value: Webhook[K]): void {
     this.webhook.update((w) => ({ ...w, [field]: value }));
   }
 

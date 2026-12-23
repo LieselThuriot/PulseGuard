@@ -1,6 +1,6 @@
 import {
   Component, ChangeDetectionStrategy, input, computed,
-  ViewChild, ElementRef, effect, OnDestroy, Injector, inject, AfterViewInit,
+  viewChild, ElementRef, effect,
 } from '@angular/core';
 import * as d3 from 'd3';
 import { PulseCheckResultDetail, OverlayData } from '../../../../models/pulse-detail.model';
@@ -9,6 +9,7 @@ import { PulseStates, STATE_COLORS } from '../../../../models/pulse-states.enum'
 import { DEFAULT_DECIMATION, DEFAULT_PERCENTILE, OVERLAY_COLORS } from '../../../../constants';
 import { createBuckets, calculatePercentile, getWorstState } from '../chart-utils';
 import { applyTimeAxis, appendColoredPaths, catmullRomBeziers, createCrosshair, positionTooltip, setupBrushAndZoom } from '../chart-rendering';
+import { createChartRenderScheduler } from '../chart-lifecycle';
 
 interface OverlayPoint {
   x: number;
@@ -24,25 +25,21 @@ interface ChartPoint {
 
 @Component({
   selector: 'app-response-chart',
-  standalone: true,
   imports: [],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './response-chart.component.html',
   styleUrl: './response-chart.component.css',
 })
-export class ResponseChartComponent implements AfterViewInit, OnDestroy {
+export class ResponseChartComponent {
   readonly items = input.required<PulseCheckResultDetail[]>();
   readonly decimation = input(DEFAULT_DECIMATION);
   readonly percentile = input(DEFAULT_PERCENTILE);
   readonly deployments = input<PulseDeployment[]>([]);
   readonly overlays = input<OverlayData[]>([]);
 
-  @ViewChild('chart') chartRef!: ElementRef<SVGSVGElement>;
-  @ViewChild('tooltip') tooltipRef!: ElementRef<HTMLDivElement>;
-
-  private readonly injector = inject(Injector);
-  private resizeObserver: ResizeObserver | null = null;
-  private renderFrameId: number | null = null;
+  private readonly chartRef = viewChild<ElementRef<SVGSVGElement>>('chart');
+  private readonly tooltipRef = viewChild<ElementRef<HTMLDivElement>>('tooltip');
+  private readonly scheduler = createChartRenderScheduler(() => this.render());
 
   readonly chartPoints = computed<ChartPoint[]>(() => {
     const items = this.items();
@@ -73,35 +70,23 @@ export class ResponseChartComponent implements AfterViewInit, OnDestroy {
     }));
   });
 
-  ngAfterViewInit(): void {
+  constructor() {
     effect(() => {
-      // Subscribe to signals to trigger re-render
+      const svgEl = this.chartRef()?.nativeElement;
+      this.scheduler.observeResize(svgEl?.parentElement);
       this.chartPoints();
       this.overlayChartSeries();
       this.deployments();
-      this.scheduleRender();
-    }, { injector: this.injector });
-
-    this.resizeObserver = new ResizeObserver(() => this.scheduleRender());
-    this.resizeObserver.observe(this.chartRef.nativeElement.parentElement!);
-  }
-
-  ngOnDestroy(): void {
-    this.resizeObserver?.disconnect();
-    if (this.renderFrameId !== null) cancelAnimationFrame(this.renderFrameId);
-  }
-
-  private scheduleRender(): void {
-    if (this.renderFrameId !== null) cancelAnimationFrame(this.renderFrameId);
-    this.renderFrameId = requestAnimationFrame(() => {
-      this.renderFrameId = null;
-      this.render();
+      if (svgEl) {
+        this.scheduler.schedule();
+      }
     });
   }
 
   private render(): void {
-    const svgEl = this.chartRef?.nativeElement;
-    if (!svgEl) return;
+    const svgEl = this.chartRef()?.nativeElement;
+    const tooltipEl = this.tooltipRef()?.nativeElement;
+    if (!svgEl || !tooltipEl) return;
 
     const points = this.chartPoints();
     const deploys = this.deployments();
@@ -165,7 +150,7 @@ export class ResponseChartComponent implements AfterViewInit, OnDestroy {
     const plotG = g.append('g').attr('clip-path', 'url(#response-clip)');
 
     // Deployment helpers
-    const tooltip = d3.select(this.tooltipRef.nativeElement);
+    const tooltip = d3.select(tooltipEl);
     const deploymentColor = (status: string): { fill: string; stroke: string } => {
       const s = status?.toLowerCase();
       if (s === 'succeeded')                        return { fill: 'rgba(25,135,84,0.12)',   stroke: 'rgba(25,135,84,0.5)'   };
@@ -294,7 +279,7 @@ export class ResponseChartComponent implements AfterViewInit, OnDestroy {
         });
         if (dep) {
           vline.style('opacity', 0);
-          positionTooltip(tooltip, this.tooltipRef.nativeElement, event, buildDeployLabel(dep));
+          positionTooltip(tooltip, tooltipEl, event, buildDeployLabel(dep));
           return;
         }
         // Find nearest data point — snap crosshair and show tooltip at mouse
@@ -313,7 +298,7 @@ export class ResponseChartComponent implements AfterViewInit, OnDestroy {
               html += `<div class="tt-row"><span class="tt-swatch" style="background:${series.color}"></span><span class="tt-label">${series.label}:</span> <span class="tt-value">${op.y.toFixed(0)}</span></div>`;
             }
           }
-          positionTooltip(tooltip, this.tooltipRef.nativeElement, event, html);
+          positionTooltip(tooltip, tooltipEl, event, html);
           return;
         }
         vline.style('opacity', 0);

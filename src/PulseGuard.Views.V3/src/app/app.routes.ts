@@ -2,7 +2,7 @@ import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { Routes } from '@angular/router';
 import { adminGuard } from './guards/admin.guard';
 
-@Component({ template: '', changeDetection: ChangeDetectionStrategy.Eager, standalone: true })
+@Component({ template: '', changeDetection: ChangeDetectionStrategy.OnPush })
 class DetailRouteComponent {}
 
 export const routes: Routes = [
