@@ -59,10 +59,11 @@ public static class EventRoutes
 
         return context.RecentPulses.Where(x => x.LastUpdatedTimestamp > offset)
                            .SelectFields(x => new { x.Sqid, x.State, x.LastUpdatedTimestamp, x.LastElapsedMilliseconds })
-                           .Select(x => (info: identifiers[x.Sqid], item: x))
-                           .GroupBy(x => (x.info.Group, x.info.Id))
+                           .Select(x => (info: identifiers.TryGetValue(x.Sqid, out UniqueIdentifier? info) ? info : null, item: x))
+                           .Where(x => x.info is not null)
+                           .GroupBy(x => (x.info!.Group, x.info.Id))
                            .Select(x => x.OrderByDescending(y => y.item.LastUpdatedTimestamp)
-                                         .Select(x => new PulseEventInfo(x.info.Id,
+                                         .Select(x => new PulseEventInfo(x.info!.Id,
                                                                          x.info.Group,
                                                                          x.info.Name,
                                                                          x.item.State,

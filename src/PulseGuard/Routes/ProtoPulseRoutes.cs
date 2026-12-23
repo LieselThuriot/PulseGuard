@@ -21,7 +21,7 @@ public static class ProtoPulseRoutes
 
         private void CreateMetricsMappings()
         {
-            builder.MapGet("{id}", async Task<Results<ProtoResult, NotFound>> (string id, PulseContext context, IMemoryCache cache, CancellationToken token) =>
+            builder.MapGet("{id}", async Task<Results<ProtoResult, NotFound>> (string id, PulseContext context, CancellationToken token) =>
             {
                 var results = await context.PulseAgentResults.Where(x => x.Sqid == id).OrderBy(x => x.Day).ToListAsync(token);
 
@@ -50,7 +50,7 @@ public static class ProtoPulseRoutes
 
         private void CreatePulseMappings()
         {
-            builder.MapGet("details/{id}", async Task<Results<ProtoResult, NotFound>> (string id, PulseContext context, IMemoryCache cache, CancellationToken token) =>
+            builder.MapGet("details/{id}", async Task<Results<ProtoResult, NotFound>> (string id, PulseContext context, CancellationToken token) =>
             {
                 var info = await context.Settings.FindUniqueIdentifierAsync(id, token);
 
@@ -82,7 +82,7 @@ public static class ProtoPulseRoutes
                     return TypedResults.NotFound();
                 }
 
-                var archivedItems = await cache.GetCached($"PulseDetals-{id}", () => context.ArchivedPulseCheckResults.FindPartitionsAsync(id, token)
+                var archivedItems = await cache.GetCached($"PulseDetails-{id}", () => context.ArchivedPulseCheckResults.FindPartitionsAsync(id, token)
                                                                                             .Select((string x, CancellationToken ct) => context.ArchivedPulseCheckResults.GetEntityAsync(x, id, ct).AsValue())
                                                                                             .SelectMany(x => x!.Items)
                                                                                             .ToListAsync(token));
@@ -115,12 +115,30 @@ public static class ProtoPulseRoutes
         }
     }
 
+    internal static DateTimeOffset? GetEndOfDayCacheExpiration(DateTimeOffset utcNow)
+    {
+        DateTimeOffset candidate = new DateTimeOffset(utcNow.UtcDateTime.Date, TimeSpan.Zero)
+            .AddDays(1)
+            .AddMinutes(-5);
+
+        return candidate > utcNow
+            ? candidate
+            : null;
+    }
+
     private static Task<T> GetCached<T>(this IMemoryCache cache, string key, Func<ValueTask<T>> factory)
-        => cache.GetOrCreateAsync(key, x =>
+    {
+        if (GetEndOfDayCacheExpiration(DateTimeOffset.UtcNow) is not { } expiration)
         {
-            x.AbsoluteExpiration = DateTimeOffset.UtcNow.Date.AddDays(1).AddMinutes(-5);
+            return factory().AsTask();
+        }
+
+        return cache.GetOrCreateAsync(key, x =>
+        {
+            x.AbsoluteExpiration = expiration;
             return factory().AsTask();
         })!;
+    }
 
     private static ValueTask<T> AsValue<T>(this Task<T> task) => new(task);
 }

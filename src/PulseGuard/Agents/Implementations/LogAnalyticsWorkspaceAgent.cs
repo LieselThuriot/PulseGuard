@@ -1,24 +1,23 @@
 ﻿using Azure;
-using Azure.Core;
 using Azure.Monitor.Query.Logs;
 using Azure.Monitor.Query.Logs.Models;
 using PulseGuard.Entities;
 using PulseGuard.Models;
 using PulseGuard.Services;
+using System.Globalization;
+using System.Text;
 
 namespace PulseGuard.Agents.Implementations;
 
-public sealed class LogAnalyticsWorkspaceAgent(HttpClient client, TokenCredential credential, IReadOnlyList<PulseAgentConfiguration> options, AuthHeader? authorization, ILogger<AgentCheck> logger) : AgentCheck(client, options, authorization)
+public sealed class LogAnalyticsWorkspaceAgent(HttpClient client, LogsQueryClient logsQueryClient, IReadOnlyList<PulseAgentConfiguration> options, AuthHeader? authorization, ILogger<AgentCheck> logger) : AgentCheck(client, options, authorization)
 {
-    private readonly TokenCredential _credential = credential;
+    private readonly LogsQueryClient _logsQueryClient = logsQueryClient;
     private readonly ILogger<AgentCheck> _logger = logger;
 
     public override async Task<IReadOnlyList<AgentReport>> CheckAsync(CancellationToken token)
     {
         try
         {
-            LogsQueryClient client = new(_credential);
-
             DateTimeOffset now = DateTimeOffset.UtcNow;
             LogsQueryTimeRange timeRange = new(now.AddMinutes(-10), now);
 
@@ -30,7 +29,7 @@ public sealed class LogAnalyticsWorkspaceAgent(HttpClient client, TokenCredentia
             string query = $$"""
             let apps = datatable(AppRoleName:string)
             [
-                {{string.Join(", ", Options.Select(x => "'" + x.ApplicationName + "'"))}}
+                {{string.Join(", ", Options.Select(x => "'" + EscapeKqlStringLiteral(x.ApplicationName) + "'"))}}
             ];
             AppPerformanceCounters
             | where TimeGenerated >= ago(10m)
@@ -43,7 +42,7 @@ public sealed class LogAnalyticsWorkspaceAgent(HttpClient client, TokenCredentia
             """;
 
             string workspaceId = Options[0].Location;
-            Response<LogsQueryResult> result = await client.QueryWorkspaceAsync(workspaceId, query, timeRange, options, token);
+            Response<LogsQueryResult> result = await _logsQueryClient.QueryWorkspaceAsync(workspaceId, query, timeRange, options, token);
 
             if (result.Value?.AllTables is not null && result.Value.AllTables.Count is not 0)
             {
@@ -64,5 +63,50 @@ public sealed class LogAnalyticsWorkspaceAgent(HttpClient client, TokenCredentia
         }
 
         return PulseAgentReport.Fail(Options);
+    }
+
+    internal static string EscapeKqlStringLiteral(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        StringBuilder sb = new(value.Length);
+
+        foreach (char c in value)
+        {
+            switch (c)
+            {
+                case '\\':
+                    sb.Append(@"\\");
+                    break;
+                case '\'':
+                    sb.Append(@"\'");
+                    break;
+                case '\r':
+                    sb.Append(@"\r");
+                    break;
+                case '\n':
+                    sb.Append(@"\n");
+                    break;
+                case '\t':
+                    sb.Append(@"\t");
+                    break;
+                default:
+                    if (char.IsControl(c))
+                    {
+                        sb.Append(@"\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
+
+                    break;
+            }
+        }
+
+        return sb.ToString();
     }
 }

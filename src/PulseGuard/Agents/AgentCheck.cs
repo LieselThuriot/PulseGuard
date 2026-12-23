@@ -20,14 +20,14 @@ public abstract class AgentCheck(HttpClient client, IReadOnlyList<PulseAgentConf
 
     public abstract Task<IReadOnlyList<AgentReport>> CheckAsync(CancellationToken token);
 
-    protected Task<HttpResponseMessage> Post(string body, PulseAgentConfiguration options, CancellationToken token)
+    protected async Task<HttpResponseMessage> Post(string body, PulseAgentConfiguration options, CancellationToken token)
     {
-        HttpRequestMessage request = new(HttpMethod.Post, options.Location)
+        using HttpRequestMessage request = new(HttpMethod.Post, options.Location)
         {
             Content = new StringContent(body, Encoding.UTF8, MediaTypeNames.Application.Json)
         };
 
-        return Send(request, options, token);
+        return await Send(request, options, token);
     }
 
     protected Task<HttpResponseMessage> Send(HttpRequestMessage request, PulseAgentConfiguration options, CancellationToken token)

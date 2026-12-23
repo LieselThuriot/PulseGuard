@@ -9,7 +9,7 @@ public sealed record AuthHeader(string Header, string Value)
     public void ApplyTo(HttpRequestMessage request) => request.Headers.TryAddWithoutValidation(Header, Value);
 }
 
-public sealed class AuthService(PulseContext context, OAuth2CredentialsService tokenService, IMemoryCache cache, EncryptionService encryptionService)
+public sealed class AuthService(PulseContext context, OAuth2CredentialsService tokenService, IMemoryCache cache, EncryptionService encryptionService) : IDisposable
 {
     private readonly PulseContext _context = context;
     private readonly OAuth2CredentialsService _tokenService = tokenService;
@@ -17,6 +17,8 @@ public sealed class AuthService(PulseContext context, OAuth2CredentialsService t
     private readonly EncryptionService _encryptionService = encryptionService;
 
     private readonly SemaphoreSlim _semaphore = new(1, 1);
+
+    public void Dispose() => _semaphore.Dispose();
 
     public Task<AuthHeader?> GetAsync<T>(T configuration, CancellationToken token) where T : IHaveCredentials
     {
@@ -90,7 +92,7 @@ public sealed class AuthService(PulseContext context, OAuth2CredentialsService t
     private async Task<AuthHeader?> GetApiKeyAuthenticationAsync(string id, CancellationToken token)
     {
         var credentials = await _context.Credentials.FindApiKeyCredentialsAsync(id, token)
-                                    ?? throw new InvalidOperationException($"Basic Auth credentials with id '{id}' not found");
+                                    ?? throw new InvalidOperationException($"API key credentials with id '{id}' not found.");
 
         string password = _encryptionService.Decrypt(credentials.ApiKey);
         return new(credentials.Header, password);

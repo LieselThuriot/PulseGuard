@@ -13,7 +13,7 @@ public abstract class PulseCheck(HttpClient client, PulseConfiguration options, 
 
     public async Task<PulseReport> CheckAsync(CancellationToken token)
     {
-        HttpRequestMessage request = new(HttpMethod.Get, Options.Location);
+        using HttpRequestMessage request = new(HttpMethod.Get, Options.Location);
 
         if (Options.IgnoreSslErrors)
         {
@@ -27,7 +27,7 @@ public abstract class PulseCheck(HttpClient client, PulseConfiguration options, 
 
         _authorization?.ApplyTo(request);
 
-        HttpResponseMessage response = await _client.SendAsync(request, token);
+        using HttpResponseMessage response = await _client.SendAsync(request, token);
         return await CreateReport(response, token);
     }
 

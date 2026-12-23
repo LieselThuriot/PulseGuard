@@ -75,8 +75,10 @@ public static class HealthRoutes
                 DateTimeOffset offset = GetOffset(options.Value.Interval);
                 return await context.RecentPulses.Where(x => x.LastUpdatedTimestamp > offset)
                                     .SelectFields(x => new { x.Sqid, x.State, x.LastUpdatedTimestamp })
-                                    .GroupBy(x => uniqueIdentifiers[x.Sqid].GetFullName())
-                                    .Select(x => x.OrderByDescending(y => y.LastUpdatedTimestamp).Select(y => (Name: x.Key, y.State)).First())
+                                    .Select(x => (info: uniqueIdentifiers.TryGetValue(x.Sqid, out UniqueIdentifier? info) ? info : null, item: x))
+                                    .Where(x => x.info is not null)
+                                    .GroupBy(x => x.info!.GetFullName())
+                                    .Select(x => x.OrderByDescending(y => y.item.LastUpdatedTimestamp).Select(y => (Name: x.Key, y.item.State)).First())
                                     .OrderBy(x => x.Name)
                                     .ToDictionaryAsync(cancellationToken: token);
             });
@@ -118,14 +120,16 @@ public static class HealthRoutes
                                                 .ExistsIn(x => x.Sqid, ids)
                                                 .Where(x => x.LastUpdatedTimestamp > offset)
                                                 .SelectFields(x => new { x.Sqid, x.State, x.LastUpdatedTimestamp, x.LastElapsedMilliseconds })
-                                                .GroupBy(x => x.Sqid)
-                                                .Select(x => x.OrderByDescending(y => y.LastUpdatedTimestamp)
+                                                .Select(x => (info: uniqueIdentifiers.TryGetValue(x.Sqid, out UniqueIdentifier? info) ? info : null, item: x))
+                                                .Where(x => x.info is not null)
+                                                .GroupBy(x => x.item.Sqid)
+                                                .Select(x => x.OrderByDescending(y => y.item.LastUpdatedTimestamp)
                                                               .Select(y =>
                                                               {
-                                                                  (string? group, string name) = uniqueIdentifiers[y.Sqid].GetFullNameTuple();
-                                                                  HealthQueryDetail detail = new(group, name, y.State, y.LastElapsedMilliseconds);
+                                                                  (string? group, string name) = y.info!.GetFullNameTuple();
+                                                                  HealthQueryDetail detail = new(group, name, y.item.State, y.item.LastElapsedMilliseconds);
 
-                                                                  return (y.Sqid, Detail: detail);
+                                                                  return (y.item.Sqid, Detail: detail);
                                                               })
                                                               .First())
                                                 .ToDictionaryAsync(x => x.Sqid,

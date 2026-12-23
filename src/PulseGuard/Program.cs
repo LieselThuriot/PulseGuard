@@ -12,16 +12,20 @@ using TableStorage;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.Configure<PulseOptions>(builder.Configuration.GetSection("pulse"));
+builder.Services.AddOptions<PulseOptions>()
+                .BindConfiguration("pulse")
+                .Validate(o => o.Interval > 0
+                            && o.CleaningInterval > 0
+                            && o.SimultaneousPulses > 0
+                            && o.QueuePollingSeconds > 0
+                            && o.AlertThreshold >= 0,
+                          "Pulse options must have positive intervals, concurrency, and polling seconds, and a non-negative alert threshold.")
+                .ValidateOnStart();
 
-builder.Services.Configure<EncryptionOptions>(builder.Configuration.GetSection("encryption"))
-                .PostConfigure<EncryptionOptions>(options =>
-                {
-                    if (string.IsNullOrEmpty(options.Password))
-                    {
-                        throw new InvalidOperationException("Encryption password must be provided.");
-                    }
-                });
+builder.Services.AddOptions<EncryptionOptions>()
+                .BindConfiguration("encryption")
+                .Validate(o => !string.IsNullOrEmpty(o.Password), "Encryption password must be provided.")
+                .ValidateOnStart();
 
 builder.Services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
 builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
@@ -35,9 +39,10 @@ builder.Services.AddSingleton(azureCredential);
 bool createStorageIfNotExists = builder.Configuration.GetValue<bool>($"pulse:{nameof(PulseOptions.CreateStorageIfNotExists)}");
 builder.Services.AddPulseStorage(builder.Configuration, azureCredential, createStorageIfNotExists ? CreateIfNotExistsMode.Once : CreateIfNotExistsMode.Disabled);
 
-bool authorized = builder.Services.ConfigureAuthentication(builder.Configuration);
+bool authorized = builder.Services.ConfigureAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddPulseDataProtection(builder.Configuration);
 builder.Services.AddPulseHealthChecks();
+builder.Services.AddProblemDetails();
 
 builder.Services.ConfigureHttpJsonOptions(x =>
 {
@@ -48,10 +53,9 @@ builder.Services.ConfigureHttpJsonOptions(x =>
 builder.Services.ConfigurePulseHttpClients();
 builder.Services.ConfigurePulseServices();
 
-builder.Services.AddOpenApi();
-
 if (builder.Environment.IsDevelopment())
 {
+    builder.Services.AddOpenApi();
     builder.Services.AddHttpForwarder();
 }
 
@@ -73,13 +77,7 @@ builder.Services.AddResponseCompression(options =>
 
 var app = builder.Build();
 
-app.UseResponseCompression();
 app.UseForwardedHeaders();
-
-if (!app.Environment.IsDevelopment())
-{
-    app.UseHttpsRedirection();
-}
 
 string? pathBase = app.Configuration["PathBase"];
 if (!string.IsNullOrEmpty(pathBase))
@@ -87,7 +85,47 @@ if (!string.IsNullOrEmpty(pathBase))
     app.UsePathBase(pathBase);
 }
 
+app.UseExceptionHandler();
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
+
+app.UseResponseCompression();
+
+app.Use((context, next) =>
+{
+    context.Response.Headers.ContentSecurityPolicy =
+        "default-src 'self'; " +
+        "script-src 'self' 'unsafe-inline'; " +
+        "style-src 'self' 'unsafe-inline'; " +
+        "font-src 'self'; " +
+        "img-src 'self' data:; " +
+        "connect-src 'self' ws: wss:; " +
+        "object-src 'none'; " +
+        "frame-ancestors 'none'; " +
+        "base-uri 'self'; " +
+        "form-action 'self'";
+
+    return next();
+});
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseDefaultFiles();
+}
+
 app.UseRouting();
+
+if (authorized)
+{
+    app.UseAuthentication();
+    app.UseAuthorization();
+}
+
 app.MapRoutes(authorized);
 
 app.Run();
+
+public partial class Program;

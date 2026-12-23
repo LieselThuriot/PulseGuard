@@ -13,7 +13,6 @@ namespace PulseGuard.Infrastructure;
 internal sealed class ApiKeyAuthenticationHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, ApiKeyService apiKeyService)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
-    public const string SchemeName = "CookieOrApiKey";
     private const string HeaderName = "x-api-key";
 
     private readonly ApiKeyService _apiKeyService = apiKeyService;
@@ -46,9 +45,9 @@ internal sealed class ApiKeyAuthenticationHandler(IOptionsMonitor<Authentication
 
         if (apiKey is not null)
         {
-            ClaimsIdentity identity = new([new Claim(ClaimTypes.Name, "API key")], SchemeName);
+            ClaimsIdentity identity = new([new Claim(ClaimTypes.Name, "API key")], AuthSetup.CookieOrApiKeyScheme);
             ClaimsPrincipal principal = new(identity);
-            AuthenticationTicket ticket = new(principal, SchemeName);
+            AuthenticationTicket ticket = new(principal, AuthSetup.CookieOrApiKeyScheme);
             return AuthenticateResult.Success(ticket);
         }
 

@@ -47,16 +47,16 @@ public sealed class DevOpsReleaseAgent(HttpClient client, IReadOnlyList<PulseAge
         return reports;
     }
 
-    private Task<HttpResponseMessage> Send(string url, IEnumerable<(string name, string values)> headers, CancellationToken token)
+    private async Task<HttpResponseMessage> Send(string url, IEnumerable<(string name, string values)> headers, CancellationToken token)
     {
-        HttpRequestMessage request = new(HttpMethod.Get, url);
+        using HttpRequestMessage request = new(HttpMethod.Get, url);
 
         foreach ((string name, string value) in headers)
         {
             request.Headers.TryAddWithoutValidation(name, value);
         }
 
-        return _client.SendAsync(request, token);
+        return await _client.SendAsync(request, token);
     }
 
     private async Task<DevOpsReleaseDeployments?> GetRelease(string project, string team, string releaseId, IEnumerable<(string name, string values)> headers, CancellationToken token)
@@ -64,7 +64,7 @@ public sealed class DevOpsReleaseAgent(HttpClient client, IReadOnlyList<PulseAge
         // Requires Read access to Release
         string releaseUrl = $"https://vsrm.dev.azure.com/{project}/{team}/_apis/release/deployments?definitionId={releaseId}&latestAttemptsOnly=true&queryOrder=descending&$top=5&api-version=7.1";
 
-        HttpResponseMessage result = await Send(releaseUrl, headers, token);
+        using HttpResponseMessage result = await Send(releaseUrl, headers, token);
 
         if (!result.IsSuccessStatusCode)
         {
@@ -110,7 +110,7 @@ public sealed class DevOpsReleaseAgent(HttpClient client, IReadOnlyList<PulseAge
     private async Task<DeploymentAgentReport?> HandleReleaseDetails(PulseAgentConfiguration option, DateTimeOffset window, DevOpsReleaseDeploymentEnvironment release, IEnumerable<(string name, string values)> headerList, CancellationToken token)
     {
         // Requires Read access to Release
-        HttpResponseMessage result = await Send(release.Url, headerList, token);
+        using HttpResponseMessage result = await Send(release.Url, headerList, token);
 
         if (!result.IsSuccessStatusCode)
         {

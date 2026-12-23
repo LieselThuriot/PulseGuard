@@ -15,9 +15,6 @@ public static class Routes
 
         if (authorized)
         {
-            app.UseAuthentication();
-            app.UseAuthorization();
-
             routes.MapGet("access-denied", () => Results.Content("You do not have permission to access this resource.", MediaTypeNames.Text.Plain, Encoding.UTF8, 403))
                   .WithTags("Authorization")
                   .ExcludeFromDescription()
@@ -30,26 +27,8 @@ public static class Routes
         // so cold-start costs are paid here instead of on a user's first request.
         app.MapHealthChecks(HealthCheckSetup.WarmupPath).AllowAnonymous();
 
-        app.Use((context, next) =>
-        {
-            context.Response.Headers.ContentSecurityPolicy =
-                "default-src 'self'; " +
-                "script-src 'self' 'unsafe-inline'; " +
-                "style-src 'self' 'unsafe-inline'; " +
-                "font-src 'self'; " +
-                "img-src 'self' data:; " +
-                "connect-src 'self' ws: wss:; " +
-                "object-src 'none'; " +
-                "frame-ancestors 'none'; " +
-                "base-uri 'self'; " +
-                "form-action 'self'";
-
-            return next();
-        });
-
         if (!app.Environment.IsDevelopment())
         {
-            app.UseDefaultFiles();
             routes.MapStaticAssets();
         }
 
@@ -70,7 +49,7 @@ public static class Routes
                                   return result;
                               });
 
-        //if (app.Environment.IsDevelopment())
+        if (app.Environment.IsDevelopment())
         {
             apiRoutes.MapOpenApi();
             apiRoutes.MapScalarApiReference();

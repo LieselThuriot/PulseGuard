@@ -1,13 +1,18 @@
-﻿using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using PulseGuard.Entities;
+﻿using PulseGuard.Entities;
 using PulseGuard.Models;
 using PulseGuard.Services;
+using System.Text.Json;
 
 namespace PulseGuard.Checks.Implementations;
 
 public sealed class JsonPulseCheck(HttpClient client, PulseConfiguration options, AuthHeader? authorization, ILogger<PulseCheck> logger) : PulseCheck(client, options, authorization)
 {
+    private static readonly JsonDocumentOptions LenientJsonOptions = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip
+    };
+
     private readonly ILogger<PulseCheck> _logger = logger;
 
     protected override async Task<PulseReport> CreateReport(HttpResponseMessage response, CancellationToken token)
@@ -28,19 +33,53 @@ public sealed class JsonPulseCheck(HttpClient client, PulseConfiguration options
         return PulseReport.Success(Options);
     }
 
-    private static bool IsJsonSubset(string subsetJson, string fullJson)
+    internal static bool IsJsonSubset(string subsetJson, string fullJson)
     {
+        if (string.IsNullOrWhiteSpace(subsetJson) || string.IsNullOrWhiteSpace(fullJson))
+        {
+            return false;
+        }
+
         try
         {
-            var subsetObject = JObject.Parse(subsetJson);
-            var fullObject = JObject.Parse(fullJson);
-            JObject intersection = [with(subsetObject.Intersect(fullObject, JToken.EqualityComparer))];
-            return JToken.DeepEquals(subsetObject, intersection);
+            using JsonDocument subsetDocument = JsonDocument.Parse(subsetJson, LenientJsonOptions);
+            using JsonDocument fullDocument = JsonDocument.Parse(fullJson, LenientJsonOptions);
+
+            if (subsetDocument.RootElement.ValueKind is not JsonValueKind.Object
+                || fullDocument.RootElement.ValueKind is not JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            Dictionary<string, JsonElement> subsetProperties = ToLastKeyWinsDictionary(subsetDocument.RootElement);
+            Dictionary<string, JsonElement> fullProperties = ToLastKeyWinsDictionary(fullDocument.RootElement);
+
+            foreach ((string key, JsonElement subsetValue) in subsetProperties)
+            {
+                if (!fullProperties.TryGetValue(key, out JsonElement fullValue)
+                    || !JsonElement.DeepEquals(subsetValue, fullValue))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
         catch (JsonException)
         {
             // Handle invalid JSON format
             return false;
         }
+    }
+
+    private static Dictionary<string, JsonElement> ToLastKeyWinsDictionary(JsonElement obj)
+    {
+        Dictionary<string, JsonElement> properties = [];
+        foreach (JsonProperty property in obj.EnumerateObject())
+        {
+            properties[property.Name] = property.Value;
+        }
+
+        return properties;
     }
 }

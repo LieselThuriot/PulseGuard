@@ -23,9 +23,8 @@
 		<PackageReference Include="Microsoft.AspNetCore.OpenApi" />
 		<!-- Pinned: transitive 10.0.2 via Microsoft.IdentityModel.Tokens has GHSA-jhxf-6qff-p2jg -->
 		<PackageReference Include="Microsoft.Bcl.Cryptography" />
-		<PackageReference Include="Microsoft.Extensions.Http.Polly" />
+		<PackageReference Include="Microsoft.Extensions.Http.Resilience" />
 		<PackageReference Include="Microsoft.OpenApi" />
-		<PackageReference Include="Newtonsoft.Json" />
 		<PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
 		<PackageReference Include="OpenTelemetry.Extensions.Hosting" />
 		<PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
@@ -34,7 +33,6 @@
 		<PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
 		<PackageReference Include="OpenTelemetry.Resources.Azure" />
 		<PackageReference Include="OpenTelemetry.Resources.Host" />
-		<PackageReference Include="Polly" />
 		<PackageReference Include="protobuf-net" />
 		<PackageReference Include="Yarp.ReverseProxy" />
 		<PackageReference Include="Scalar.AspNetCore" />
@@ -43,6 +41,10 @@
 		<PackageReference Include="TableStorage.Blobs.RuntimeCompilations" />
 		<PackageReference Include="TableStorage.Fluent.RuntimeCompilations" />
 		<PackageReference Include="TableStorage.RuntimeCompilations" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<InternalsVisibleTo Include="PulseGuard.Tests" />
 	</ItemGroup>
 
 	<ItemGroup>

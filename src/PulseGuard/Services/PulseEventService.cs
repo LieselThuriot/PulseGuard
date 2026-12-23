@@ -19,24 +19,34 @@ public interface IPulseRegistrationService
     public IDisposable Listen(IPulseListener listener);
 }
 
-public sealed class PulseEventService : IPulseEventService, IPulseRegistrationService
+public sealed class PulseEventService(ILogger<PulseEventService> logger) : IPulseEventService, IPulseRegistrationService
 {
+    private readonly ILogger<PulseEventService> _logger = logger;
     private readonly Lock _lock = new();
     private readonly List<IPulseListener> _listeners = [];
 
-    public bool HasListeners => _listeners.Count > 0;
+    public bool HasListeners
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _listeners.Count > 0;
+            }
+        }
+    }
 
     public void Notify(string id, string group, string name, PulseStates state, DateTimeOffset creation, long elapsedMilliseconds)
     {
-        if (_listeners.Count is 0)
-        {
-            return;
-        }
-
-        PulseEventInfo info = new(id, group, name, state, creation, elapsedMilliseconds);
-
         lock (_lock)
         {
+            if (_listeners.Count is 0)
+            {
+                return;
+            }
+
+            PulseEventInfo info = new(id, group, name, state, creation, elapsedMilliseconds);
+
             foreach (IPulseListener listener in _listeners)
             {
                 try
@@ -45,8 +55,7 @@ public sealed class PulseEventService : IPulseEventService, IPulseRegistrationSe
                 }
                 catch (Exception ex)
                 {
-                    // Handle exception if needed
-                    Console.WriteLine($"Error notifying listener: {ex.Message}");
+                    _logger.ErrorNotifyingPulseListener(ex, id);
                 }
             }
         }

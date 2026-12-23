@@ -86,9 +86,9 @@ public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<Pulse
         }
     }
 
-    private Task<HttpResponseMessage> Send(string url, IEnumerable<(string name, string values)> headers, CancellationToken token)
+    private async Task<HttpResponseMessage> Send(string url, IEnumerable<(string name, string values)> headers, CancellationToken token)
     {
-        HttpRequestMessage request = new(HttpMethod.Get, url);
+        using HttpRequestMessage request = new(HttpMethod.Get, url);
 
         foreach ((string name, string value) in headers)
         {
@@ -96,7 +96,7 @@ public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<Pulse
         }
 
         _authorization?.ApplyTo(request);
-        return _client.SendAsync(request, token);
+        return await _client.SendAsync(request, token);
     }
 
     private async Task<EnvironmentDeploymentRecords?> GetDeployments(string project, string team, string environmentId, IEnumerable<(string name, string values)> headers, CancellationToken token)
@@ -104,7 +104,7 @@ public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<Pulse
         // Requires Read access to Environments and Deployments
         string environmentUrl = $"https://dev.azure.com/{project}/{team}/_apis/distributedtask/environments/{environmentId}/environmentdeploymentrecords?api-version=7.1&top=5";
 
-        HttpResponseMessage result = await Send(environmentUrl, headers, token);
+        using HttpResponseMessage result = await Send(environmentUrl, headers, token);
 
         if (!result.IsSuccessStatusCode)
         {
@@ -122,7 +122,7 @@ public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<Pulse
             // Requires Read access to Builds
             string buildUrl = $"https://dev.azure.com/{project}/{team}/_apis/build/builds/{buildId}?api-version=7.1";
 
-            var buildResult = await Send(buildUrl, headers, token);
+            using var buildResult = await Send(buildUrl, headers, token);
 
             if (buildResult.IsSuccessStatusCode)
             {

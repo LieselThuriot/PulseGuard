@@ -1,4 +1,5 @@
 ﻿using Azure.Core;
+using Azure.Monitor.Query.Logs;
 using Azure.ResourceManager;
 using PulseGuard.Services;
 using Hosted = PulseGuard.Services.Hosted;
@@ -13,19 +14,21 @@ internal static class ServicesSetup
 
         services.AddSingleton<IdService>();
 
-        services.AddScoped<ApiKeyService>();
-        services.AddScoped<PulseStore>();
+        services.AddSingleton<ApiKeyService>();
+        services.AddSingleton<PulseStore>();
+        services.AddSingleton<IntervalClaimService>();
+        // Scoped because PulseCheckExecutor depends on transient typed HttpClient factories (PulseCheckFactory, AgentCheckFactory).
         services.AddScoped<PulseCheckExecutor>();
 
         services.AddSingleton<WebhookService>();
         services.AddSingleton<CheckJobQueue>();
-        services.AddScoped<IntervalClaimService>();
 
         services.AddSingleton(sp => new ArmClient(sp.GetRequiredService<TokenCredential>()));
+        services.AddSingleton(sp => new LogsQueryClient(sp.GetRequiredService<TokenCredential>()));
 
-        PulseEventService eventService = new();
-        services.AddSingleton<IPulseEventService>(eventService);
-        services.AddSingleton<IPulseRegistrationService>(eventService);
+        services.AddSingleton<PulseEventService>();
+        services.AddSingleton<IPulseEventService>(sp => sp.GetRequiredService<PulseEventService>());
+        services.AddSingleton<IPulseRegistrationService>(sp => sp.GetRequiredService<PulseEventService>());
 
         services.AddSingleton<EncryptionService>();
         services.AddSingleton<OAuth2CredentialsService>();

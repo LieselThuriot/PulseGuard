@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Options;
+﻿using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Options;
 using Polly;
 using PulseGuard.Agents;
 using PulseGuard.Checks;
@@ -12,6 +13,7 @@ namespace PulseGuard.Infrastructure;
 internal static class HttpClientSetup
 {
     private const int MaxConnectionsPerServer = 25;
+    private static readonly TimeSpan PooledConnectionLifetime = TimeSpan.FromMinutes(2);
 
     public static void ConfigurePulseHttpClients(this IServiceCollection services)
     {
@@ -28,27 +30,52 @@ internal static class HttpClientSetup
                         MaxAge = TimeSpan.FromSeconds(sp.GetRequiredService<IOptions<PulseOptions>>().Value.Interval * 30)
                     };
                 })
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+                .ConfigurePrimaryHttpMessageHandler(CreateSocketsHttpHandler)
+                .AddResilienceHandler("badges-retry", builder =>
                 {
-                    MaxConnectionsPerServer = MaxConnectionsPerServer
-                })
-                .AddTransientHttpErrorPolicy(x => x.WaitAndRetryAsync(3, x => TimeSpan.FromMilliseconds(x * 333)));
+                    builder.AddRetry(new HttpRetryStrategyOptions
+                    {
+                        MaxRetryAttempts = 3,
+                        BackoffType = DelayBackoffType.Linear,
+                        Delay = TimeSpan.FromMilliseconds(333)
+                    });
+                });
 
         services.AddHttpClient("Webhooks", x =>
                 {
                     x.DefaultRequestHeaders.SetDefaultHeaders();
                     x.Timeout = TimeSpan.FromSeconds(5);
                 })
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+                .ConfigurePrimaryHttpMessageHandler(CreateSocketsHttpHandler)
+                .AddResilienceHandler("webhooks-retry", builder =>
                 {
-                    MaxConnectionsPerServer = MaxConnectionsPerServer
+                    builder.AddRetry(new HttpRetryStrategyOptions
+                    {
+                        MaxRetryAttempts = 3,
+                        BackoffType = DelayBackoffType.Linear,
+                        Delay = TimeSpan.FromSeconds(1)
+                    });
+                });
+
+        services.AddHttpClient("TokenRequest", x =>
+                {
+                    x.DefaultRequestHeaders.SetDefaultHeaders();
+                    x.Timeout = TimeSpan.FromSeconds(15);
                 })
-                .AddTransientHttpErrorPolicy(x => x.WaitAndRetryAsync(3, x => TimeSpan.FromSeconds(x)));
+                .ConfigurePrimaryHttpMessageHandler(CreateSocketsHttpHandler)
+                .AddResilienceHandler("token-request-retry", builder =>
+                {
+                    builder.AddRetry(new HttpRetryStrategyOptions
+                    {
+                        MaxRetryAttempts = 3,
+                        BackoffType = DelayBackoffType.Exponential,
+                        Delay = TimeSpan.FromMilliseconds(500),
+                        UseJitter = true
+                    });
+                });
 
-        var retryPolicy = Policy<HttpResponseMessage>.Handle<SocketException>()
-                                                     .OrInner<SocketException>()
-                                                     .WaitAndRetryAsync(3, x => TimeSpan.FromMilliseconds(x * 333));
-
+        // Uses HttpClientHandler instead of SocketsHttpHandler because SocketsHttpHandler.SslOptions.RemoteCertificateValidationCallback
+        // does not receive HttpRequestMessage, which is required for per-request "IgnoreSslErrors" handling.
         services.AddHttpClient<PulseCheckFactory>(x => x.DefaultRequestHeaders.SetDefaultHeaders())
                 .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
                 {
@@ -65,14 +92,43 @@ internal static class HttpClientSetup
                         return options.ContainsKey("IgnoreSslErrors");
                     }
                 })
-                .AddPolicyHandler(retryPolicy);
+                .AddResilienceHandler("pulse-check-retry", ConfigureSocketRetry);
 
         services.AddHttpClient<AgentCheckFactory>(x => x.DefaultRequestHeaders.SetDefaultHeaders())
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-                {
-                    MaxConnectionsPerServer = MaxConnectionsPerServer
-                })
-                .AddPolicyHandler(retryPolicy);
+                .ConfigurePrimaryHttpMessageHandler(CreateSocketsHttpHandler)
+                .AddResilienceHandler("agent-check-retry", ConfigureSocketRetry);
+    }
+
+    private static SocketsHttpHandler CreateSocketsHttpHandler() => new()
+    {
+        MaxConnectionsPerServer = MaxConnectionsPerServer,
+        PooledConnectionLifetime = PooledConnectionLifetime
+    };
+
+    private static void ConfigureSocketRetry(ResiliencePipelineBuilder<HttpResponseMessage> builder)
+    {
+        builder.AddRetry(new HttpRetryStrategyOptions
+        {
+            MaxRetryAttempts = 3,
+            BackoffType = DelayBackoffType.Linear,
+            Delay = TimeSpan.FromMilliseconds(333),
+            ShouldHandle = static args => ValueTask.FromResult(IsSocketException(args.Outcome.Exception))
+        });
+    }
+
+    private static bool IsSocketException(Exception? exception)
+    {
+        while (exception is not null)
+        {
+            if (exception is SocketException)
+            {
+                return true;
+            }
+
+            exception = exception.InnerException;
+        }
+
+        return false;
     }
 
     private static void SetDefaultHeaders(this HttpRequestHeaders headers)

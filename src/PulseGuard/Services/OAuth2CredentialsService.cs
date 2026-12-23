@@ -1,9 +1,11 @@
 ﻿using PulseGuard.Entities;
+using PulseGuard.Models;
 using System.Collections.Concurrent;
+using System.Text.Json.Serialization;
 
 namespace PulseGuard.Services;
 
-public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFactory httpClientFactory, EncryptionService encryptionService)
+public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFactory httpClientFactory, EncryptionService encryptionService) : IDisposable
 {
     private readonly PulseContext _context = context;
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
@@ -29,7 +31,18 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
         }
     }
 
-    private sealed class TokenRequestClient(IHttpClientFactory httpClientFactory, OAuth2Credentials clientCredentials) : IDisposable
+    public void Dispose()
+    {
+        foreach (var key in _clients.Keys)
+        {
+            if (_clients.TryRemove(key, out TokenRequestClient? client))
+            {
+                client.Dispose();
+            }
+        }
+    }
+
+    internal sealed class TokenRequestClient(IHttpClientFactory httpClientFactory, OAuth2Credentials clientCredentials) : IDisposable
     {
         private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
         private readonly OAuth2Credentials _clientCredentials = clientCredentials;
@@ -56,10 +69,10 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
 
         private async Task<ApiAccessToken> GetTokenLockedAsync(CancellationToken cancellationToken)
         {
+            await _readLock.WaitAsync(cancellationToken);
+
             try
             {
-                await _readLock.WaitAsync(cancellationToken);
-
                 // Check again, access token might already be refreshed.
                 var currentAccessToken = _accessToken;
                 if (currentAccessToken?.IsValid() is true)
@@ -77,7 +90,7 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
 
         private async Task<ApiAccessToken> GetNewTokenAsync(CancellationToken cancellationToken)
         {
-            var request = new HttpRequestMessage(HttpMethod.Post, _clientCredentials.TokenEndpoint);
+            using var request = new HttpRequestMessage(HttpMethod.Post, _clientCredentials.TokenEndpoint);
 
             var form = new List<KeyValuePair<string, string>>(4)
             {
@@ -99,7 +112,7 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
 
             var client = _httpClientFactory.CreateClient("TokenRequest");
 
-            var responseMsg = await client.SendAsync(request, cancellationToken);
+            using var responseMsg = await client.SendAsync(request, cancellationToken);
 
             if (!responseMsg.IsSuccessStatusCode)
             {
@@ -108,7 +121,7 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
 
             string content = await responseMsg.Content.ReadAsStringAsync(cancellationToken);
 
-            var response = System.Text.Json.JsonSerializer.Deserialize<TokenResponse>(content);
+            var response = PulseSerializerContext.Default.TokenResponse.Deserialize(content);
 
             if (response is null || !string.IsNullOrEmpty(response.Error))
             {
@@ -129,16 +142,17 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
         }
     }
 
-    private sealed class TokenResponse
+    public sealed class TokenResponse
     {
-        [System.Text.Json.Serialization.JsonPropertyName("access_token")]
+        [JsonPropertyName("access_token")]
         public string? AccessToken { get; set; }
-        [System.Text.Json.Serialization.JsonPropertyName("token_type")]
+        [JsonPropertyName("token_type")]
         public string? TokenType { get; set; }
-        [System.Text.Json.Serialization.JsonPropertyName("expires_in")]
+        [JsonPropertyName("expires_in")]
         public int? ExpiresIn { get; set; }
+        [JsonPropertyName("error")]
         public string? Error { get; set; }
-        [System.Text.Json.Serialization.JsonPropertyName("error_description")]
+        [JsonPropertyName("error_description")]
         public string? ErrorDescription { get; set; }
     }
 }

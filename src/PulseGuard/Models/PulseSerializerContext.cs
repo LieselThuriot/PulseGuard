@@ -23,6 +23,7 @@ namespace PulseGuard.Models;
 [JsonSerializable(typeof(WebhookEvent))]
 [JsonSerializable(typeof(ThresholdWebhookEvent))]
 [JsonSerializable(typeof(Services.CheckJob))]
+[JsonSerializable(typeof(Services.OAuth2CredentialsService.TokenResponse))]
 [JsonSerializable(typeof(PulseEventInfo))]
 [JsonSerializable(typeof(AgentReport))]
 [JsonSerializable(typeof(PulseAgentReport))]

@@ -104,13 +104,13 @@ internal sealed class WebhookHostedService(WebhookService webhookClient, IHttpCl
         try
         {
             StringContent content = WebhookHelpers.CreateContentWithSecureHeader(secret, webhookEvent, PulseSerializerContext.Default.WebhookEventBase);
-            HttpRequestMessage request = new(HttpMethod.Post, location)
+            using HttpRequestMessage request = new(HttpMethod.Post, location)
             {
                 Content = content
             };
 
             authorization?.ApplyTo(request);
-            HttpResponseMessage response = await client.SendAsync(request, cancellationToken);
+            using HttpResponseMessage response = await client.SendAsync(request, cancellationToken);
 
             if (response.IsSuccessStatusCode)
             {

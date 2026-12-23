@@ -11,13 +11,13 @@ namespace PulseGuard.Infrastructure;
 
 internal sealed class PulseAuthenticationSettings
 {
-    public required string Authority { get; set; }
-    public required string Id { get; set; }
-    public required string Secret { get; set; }
+    public string Authority { get; set; } = "";
+    public string Id { get; set; } = "";
+    public string Secret { get; set; } = "";
     public string? Scopes { get; set; }
     public bool UsePkce { get; set; } = true;
-    public string ResponseMode { get; set; } = default!;
-    public string UserIdClaim { get; set; } = default!;
+    public string ResponseMode { get; set => field = string.IsNullOrEmpty(value) ? OpenIdConnectResponseMode.FormPost : value; } = OpenIdConnectResponseMode.FormPost;
+    public string UserIdClaim { get; set => field = string.IsNullOrEmpty(value) ? JwtRegisteredClaimNames.Sub : value; } = JwtRegisteredClaimNames.Sub;
     public bool UpsertUnknownUsers { get; set; } = true;
 }
 
@@ -28,27 +28,23 @@ internal static class AuthSetup
     public const string CredentialsPolicy = "Credentials";
     public const string ApiKeyPolicy = "ApiKeys";
 
-    public static bool ConfigureAuthentication(this IServiceCollection services, ConfigurationManager configuration)
+    public static bool ConfigureAuthentication(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
-        services.PostConfigure<PulseAuthenticationSettings>(options =>
-        {
-            if (string.IsNullOrEmpty(options.ResponseMode))
-            {
-                options.ResponseMode = OpenIdConnectResponseMode.FormPost;
-            }
-
-            if (string.IsNullOrEmpty(options.UserIdClaim))
-            {
-                options.UserIdClaim = JwtRegisteredClaimNames.Sub;
-            }
-        });
-
-        var settings = configuration.GetSection("Authentication")?.Get<PulseAuthenticationSettings>();
-
-        if (settings is null)
+        IConfigurationSection section = configuration.GetSection("Authentication");
+        if (!section.Exists())
         {
             return false;
         }
+
+        services.AddOptions<PulseAuthenticationSettings>()
+                .BindConfiguration("Authentication")
+                .Validate(o => !string.IsNullOrWhiteSpace(o.Authority)
+                            && !string.IsNullOrWhiteSpace(o.Id)
+                            && !string.IsNullOrWhiteSpace(o.Secret),
+                          "Authentication:Authority, Authentication:Id, and Authentication:Secret must be provided.")
+                .ValidateOnStart();
+
+        PulseAuthenticationSettings settings = section.Get<PulseAuthenticationSettings>() ?? new();
 
         string? pathBase = configuration["PathBase"];
         const string accessDeniedPath = "/access-denied";
@@ -69,10 +65,13 @@ internal static class AuthSetup
                 {
                     options.AccessDeniedPath = accessDeniedPath;
                     options.Cookie.HttpOnly = true;
-#if !DEBUG
-                    options.Cookie.SameSite = SameSiteMode.Strict;
-                    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-#endif
+
+                    if (!environment.IsDevelopment())
+                    {
+                        options.Cookie.SameSite = SameSiteMode.Strict;
+                        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                    }
+
                     if (!string.IsNullOrEmpty(pathBase))
                     {
                         options.Cookie.Path = pathBase;

@@ -29,11 +29,12 @@ public static class PulseRoutes
                 }
 
                 Dictionary<string, UniqueIdentifier> identifiers = await context.Settings.WhereUniqueIdentifier().ToDictionaryAsync(x => x.Id, cancellationToken: token);
-                
-                return await query.Select(x => (info: identifiers[x.Sqid], item: x))
-                            .GroupBy(x => x.info.Group ?? "")
+
+                return await query.Select(x => (info: identifiers.TryGetValue(x.Sqid, out UniqueIdentifier? info) ? info : null, item: x))
+                            .Where(x => x.info is not null)
+                            .GroupBy(x => x.info!.Group ?? "")
                             .Select(group =>
-                                new PulseOverviewGroup(group.Key, group.GroupBy(x => new { x.info.Id, x.info.Name })
+                                new PulseOverviewGroup(group.Key, group.GroupBy(x => new { x.info!.Id, x.info.Name })
                                                                     .Select(pulses =>
                                                                     {
                                                                         var entries = pulses.Select(x => new PulseOverviewItem(x.item.State, x.item.Message, x.item.CreationTimestamp, x.item.LastUpdatedTimestamp));
