@@ -53,7 +53,12 @@ public sealed partial class PulseConfiguration : IHaveCredentials
             foreach (string header in Headers.Split(';', StringSplitOptions.RemoveEmptyEntries))
             {
                 string[] split = header.Split(':', 2);
-                yield return (split[0], split[1]);
+                if (split.Length < 2 || string.IsNullOrWhiteSpace(split[0]))
+                {
+                    continue;
+                }
+
+                yield return (split[0].Trim(), split[1]);
             }
         }
     }

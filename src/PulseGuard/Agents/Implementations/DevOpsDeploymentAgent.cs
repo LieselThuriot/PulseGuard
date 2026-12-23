@@ -7,14 +7,11 @@ namespace PulseGuard.Agents.Implementations;
 /// <summary>
 /// For YAML pipelines using Environments and Deployments
 /// </summary>
-public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<PulseAgentConfiguration> options, AuthHeader? authorization, ILogger<AgentCheck> logger) : IAgentCheck
+public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<PulseAgentConfiguration> options, AuthHeader? authorization, ILogger<AgentCheck> logger) : HttpAgentCheck(client, options, authorization)
 {
-    private readonly HttpClient _client = client;
-    private readonly IReadOnlyList<PulseAgentConfiguration> _options = options;
-    private readonly AuthHeader? _authorization = authorization;
     private readonly ILogger<AgentCheck> _logger = logger;
 
-    public Task<IReadOnlyList<AgentReport>> CheckAsync(CancellationToken token)
+    public override Task<IReadOnlyList<AgentReport>> CheckAsync(CancellationToken token)
     {
         DateTimeOffset window = AgentConstants.GetDeploymentWindow();
         return IterateEnvironments(window, token);
@@ -23,16 +20,17 @@ public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<Pulse
     private async Task<IReadOnlyList<AgentReport>> IterateEnvironments(DateTimeOffset window, CancellationToken token)
     {
         List<AgentReport> reports = [];
+        Dictionary<(string project, string team, int buildId), (string? author, string? commitId, string? buildNumber)> enrichmentCache = [];
 
-        foreach (var environmentGroup in _options.GroupBy(o => (project: o.Location, team: o.ApplicationName, environmentId: o.SubscriptionId, headers: o.Headers)))
+        foreach (var environmentGroup in Options.GroupBy(o => (project: o.Location, team: o.ApplicationName, environmentId: o.SubscriptionId, headers: o.Headers)))
         {
             var (project, team, environmentId, headers) = environmentGroup.Key;
 
             try
             {
-                await HandleEnvironment(window, reports, environmentGroup, project, team, environmentId, headers, token);
+                await HandleEnvironment(window, reports, enrichmentCache, environmentGroup, project, team, environmentId, headers, token);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.ErrorProcessingDeploymentsDevOps(ex, environmentGroup.Key.project, environmentGroup.Key.team, environmentGroup.Key.environmentId);
             }
@@ -41,9 +39,9 @@ public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<Pulse
         return reports;
     }
 
-    private async Task HandleEnvironment(DateTimeOffset window, List<AgentReport> reports, IGrouping<(string project, string team, string environmentId, string headers), PulseAgentConfiguration> environmentGroup, string project, string team, string environmentId, string headers, CancellationToken token)
+    private async Task HandleEnvironment(DateTimeOffset window, List<AgentReport> reports, Dictionary<(string project, string team, int buildId), (string? author, string? commitId, string? buildNumber)> enrichmentCache, IGrouping<(string project, string team, string environmentId, string headers), PulseAgentConfiguration> environmentGroup, string project, string team, string environmentId, string headers, CancellationToken token)
     {
-        var headerList = PulseAgentConfiguration.ParseHeaders(headers);
+        List<(string name, string values)> headerList = [.. PulseAgentConfiguration.ParseHeaders(headers)];
 
         EnvironmentDeploymentRecords? response = await GetDeployments(project, team, environmentId, headerList, token).ConfigureAwait(false);
 
@@ -55,10 +53,10 @@ public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<Pulse
         ILookup<int, EnvironmentDeploymentRecord> deploymentRecords = response.Value.Where(x => x.StartTime >= window && x.Definition?.Id is not null && x.Result is not "cancelled")
                                                                                     .ToLookup(x => x.Definition.Id.GetValueOrDefault());
 
-        await IterateBuilds(reports, environmentGroup, project, team, headerList, deploymentRecords, token);
+        await IterateBuilds(reports, enrichmentCache, environmentGroup, project, team, headerList, deploymentRecords, token);
     }
 
-    private async Task IterateBuilds(List<AgentReport> reports, IGrouping<(string project, string team, string environmentId, string headers), PulseAgentConfiguration> environmentGroup, string project, string team, IEnumerable<(string name, string values)> headerList, ILookup<int, EnvironmentDeploymentRecord> deploymentRecords, CancellationToken token)
+    private async Task IterateBuilds(List<AgentReport> reports, Dictionary<(string project, string team, int buildId), (string? author, string? commitId, string? buildNumber)> enrichmentCache, IGrouping<(string project, string team, string environmentId, string headers), PulseAgentConfiguration> environmentGroup, string project, string team, IEnumerable<(string name, string values)> headerList, ILookup<int, EnvironmentDeploymentRecord> deploymentRecords, CancellationToken token)
     {
         foreach (var buildGroup in environmentGroup.GroupBy(o => o.BuildDefinitionId.GetValueOrDefault()))
         {
@@ -70,7 +68,14 @@ public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<Pulse
 
                 if (deployment.Owner?.Id is int buildId)
                 {
-                    (author, commitId, buildNumber) = await GetEnrichments(project, team, buildId, headerList, token);
+                    (string project, string team, int buildId) cacheKey = (project, team, buildId);
+                    if (!enrichmentCache.TryGetValue(cacheKey, out (string? author, string? commitId, string? buildNumber) cached))
+                    {
+                        cached = await GetEnrichments(project, team, buildId, headerList, token);
+                        enrichmentCache[cacheKey] = cached;
+                    }
+
+                    (author, commitId, buildNumber) = cached;
                 }
 
                 var reportsToAdd = buildGroup.Select(option => new DeploymentAgentReport(option,
@@ -86,25 +91,12 @@ public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<Pulse
         }
     }
 
-    private async Task<HttpResponseMessage> Send(string url, IEnumerable<(string name, string values)> headers, CancellationToken token)
-    {
-        using HttpRequestMessage request = new(HttpMethod.Get, url);
-
-        foreach ((string name, string value) in headers)
-        {
-            request.Headers.TryAddWithoutValidation(name, value);
-        }
-
-        _authorization?.ApplyTo(request);
-        return await _client.SendAsync(request, token);
-    }
-
     private async Task<EnvironmentDeploymentRecords?> GetDeployments(string project, string team, string environmentId, IEnumerable<(string name, string values)> headers, CancellationToken token)
     {
         // Requires Read access to Environments and Deployments
-        string environmentUrl = $"https://dev.azure.com/{project}/{team}/_apis/distributedtask/environments/{environmentId}/environmentdeploymentrecords?api-version=7.1&top=5";
+        string environmentUrl = $"https://dev.azure.com/{Uri.EscapeDataString(project)}/{Uri.EscapeDataString(team)}/_apis/distributedtask/environments/{Uri.EscapeDataString(environmentId)}/environmentdeploymentrecords?api-version=7.1&top=5";
 
-        using HttpResponseMessage result = await Send(environmentUrl, headers, token);
+        using HttpResponseMessage result = await Get(environmentUrl, headers, token);
 
         if (!result.IsSuccessStatusCode)
         {
@@ -120,9 +112,9 @@ public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<Pulse
         try
         {
             // Requires Read access to Builds
-            string buildUrl = $"https://dev.azure.com/{project}/{team}/_apis/build/builds/{buildId}?api-version=7.1";
+            string buildUrl = $"https://dev.azure.com/{Uri.EscapeDataString(project)}/{Uri.EscapeDataString(team)}/_apis/build/builds/{buildId}?api-version=7.1";
 
-            using var buildResult = await Send(buildUrl, headers, token);
+            using var buildResult = await Get(buildUrl, headers, token);
 
             if (buildResult.IsSuccessStatusCode)
             {
@@ -140,7 +132,7 @@ public sealed class DevOpsDeploymentAgent(HttpClient client, IReadOnlyList<Pulse
                 _logger.FailedToRetrieveBuildEnrichments(buildId.ToString(), (int)buildResult.StatusCode);
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.ErrorRetrievingBuildEnrichments(ex, buildId.ToString());
         }

@@ -17,23 +17,41 @@ internal static class HealthCheckSetup
     }
 
     // Loads the key ring: reads keys.xml from Blob storage, gets a managed identity token and unwraps the key in Key Vault.
-    private sealed class DataProtectionWarmupCheck(IDataProtectionProvider provider) : IHealthCheck
+    internal sealed class DataProtectionWarmupCheck(IDataProtectionProvider provider) : IHealthCheck
     {
         public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
         {
-            provider.CreateProtector(nameof(DataProtectionWarmupCheck)).Protect([0]);
-            return Task.FromResult(HealthCheckResult.Healthy());
+            cancellationToken.ThrowIfCancellationRequested();
+
+            try
+            {
+                provider.CreateProtector(nameof(DataProtectionWarmupCheck)).Protect([0]);
+                return Task.FromResult(HealthCheckResult.Healthy());
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return Task.FromResult(HealthCheckResult.Unhealthy("Data Protection warmup failed.", ex));
+            }
         }
     }
 
-    private sealed class TableStorageWarmupCheck(IServiceScopeFactory scopeFactory) : IHealthCheck
+    internal sealed class TableStorageWarmupCheck(IServiceScopeFactory scopeFactory) : IHealthCheck
     {
         public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
         {
-            await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
-            PulseContext pulseContext = scope.ServiceProvider.GetRequiredService<PulseContext>();
-            _ = await pulseContext.Configurations.FirstOrDefaultAsync(cancellationToken);
-            return HealthCheckResult.Healthy();
+            cancellationToken.ThrowIfCancellationRequested();
+
+            try
+            {
+                await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+                PulseContext pulseContext = scope.ServiceProvider.GetRequiredService<PulseContext>();
+                _ = await pulseContext.Configurations.FirstOrDefaultAsync(cancellationToken);
+                return HealthCheckResult.Healthy();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return HealthCheckResult.Unhealthy("Table Storage warmup failed.", ex);
+            }
         }
     }
 }

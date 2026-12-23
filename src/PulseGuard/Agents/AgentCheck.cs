@@ -11,14 +11,19 @@ public interface IAgentCheck
     public Task<IReadOnlyList<AgentReport>> CheckAsync(CancellationToken token);
 }
 
-public abstract class AgentCheck(HttpClient client, IReadOnlyList<PulseAgentConfiguration> options, AuthHeader? authorization) : IAgentCheck
+public abstract class AgentCheck(IReadOnlyList<PulseAgentConfiguration> options) : IAgentCheck
 {
-    private readonly HttpClient _client = client;
-    private readonly AuthHeader? _authorization = authorization;
-
     public IReadOnlyList<PulseAgentConfiguration> Options { get; } = options;
 
     public abstract Task<IReadOnlyList<AgentReport>> CheckAsync(CancellationToken token);
+
+    protected internal static double? LargerThanZero(double? value) => value is double v && double.IsFinite(v) && v > 0 ? v : null;
+}
+
+public abstract class HttpAgentCheck(HttpClient client, IReadOnlyList<PulseAgentConfiguration> options, AuthHeader? authorization) : AgentCheck(options)
+{
+    private readonly HttpClient _client = client;
+    private readonly AuthHeader? _authorization = authorization;
 
     protected async Task<HttpResponseMessage> Post(string body, PulseAgentConfiguration options, CancellationToken token)
     {
@@ -41,5 +46,16 @@ public abstract class AgentCheck(HttpClient client, IReadOnlyList<PulseAgentConf
         return _client.SendAsync(request, token);
     }
 
-    public double? LargerThanZero(double? value) => value is not null and > 0 ? value : null;
+    protected async Task<HttpResponseMessage> Get(string url, IEnumerable<(string name, string values)> headers, CancellationToken token)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Get, url);
+
+        foreach ((string name, string value) in headers)
+        {
+            request.Headers.TryAddWithoutValidation(name, value);
+        }
+
+        _authorization?.ApplyTo(request);
+        return await _client.SendAsync(request, token);
+    }
 }

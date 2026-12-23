@@ -7,14 +7,11 @@ namespace PulseGuard.Agents.Implementations;
 /// <summary>
 /// For Release pipelines using Stages
 /// </summary>
-public sealed class DevOpsReleaseAgent(HttpClient client, IReadOnlyList<PulseAgentConfiguration> options, AuthHeader? authorization, ILogger<AgentCheck> logger) : IAgentCheck
+public sealed class DevOpsReleaseAgent(HttpClient client, IReadOnlyList<PulseAgentConfiguration> options, AuthHeader? authorization, ILogger<AgentCheck> logger) : HttpAgentCheck(client, options, authorization)
 {
-    private readonly HttpClient _client = client;
-    private readonly IReadOnlyList<PulseAgentConfiguration> _options = options;
-    private readonly AuthHeader? _authorization = authorization;
     private readonly ILogger<AgentCheck> _logger = logger;
 
-    public Task<IReadOnlyList<AgentReport>> CheckAsync(CancellationToken token)
+    public override Task<IReadOnlyList<AgentReport>> CheckAsync(CancellationToken token)
     {
         DateTimeOffset window = AgentConstants.GetDeploymentWindow();
         return IterateReleases(window, token);
@@ -24,21 +21,16 @@ public sealed class DevOpsReleaseAgent(HttpClient client, IReadOnlyList<PulseAge
     {
         List<AgentReport> reports = [];
 
-        foreach (var releaseGroup in _options.GroupBy(o => (project: o.Location, team: o.ApplicationName, releaseId: o.SubscriptionId, headers: o.Headers)))
+        foreach (var releaseGroup in Options.GroupBy(o => (project: o.Location, team: o.ApplicationName, releaseId: o.SubscriptionId, headers: o.Headers)))
         {
             var (project, team, releaseId, headers) = releaseGroup.Key;
-            var headerList = PulseAgentConfiguration.ParseHeaders(headers);
-
-            if (_authorization is not null)
-            {
-                headerList = headerList.Append((_authorization.Header, _authorization.Value));
-            }
+            List<(string name, string values)> headerList = [.. PulseAgentConfiguration.ParseHeaders(headers)];
 
             try
             {
                 await HandleRelease(window, reports, releaseGroup, project, team, releaseId, headerList, token);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.ErrorProcessingDeployments(ex, project, team, releaseId);
             }
@@ -47,24 +39,12 @@ public sealed class DevOpsReleaseAgent(HttpClient client, IReadOnlyList<PulseAge
         return reports;
     }
 
-    private async Task<HttpResponseMessage> Send(string url, IEnumerable<(string name, string values)> headers, CancellationToken token)
-    {
-        using HttpRequestMessage request = new(HttpMethod.Get, url);
-
-        foreach ((string name, string value) in headers)
-        {
-            request.Headers.TryAddWithoutValidation(name, value);
-        }
-
-        return await _client.SendAsync(request, token);
-    }
-
     private async Task<DevOpsReleaseDeployments?> GetRelease(string project, string team, string releaseId, IEnumerable<(string name, string values)> headers, CancellationToken token)
     {
         // Requires Read access to Release
-        string releaseUrl = $"https://vsrm.dev.azure.com/{project}/{team}/_apis/release/deployments?definitionId={releaseId}&latestAttemptsOnly=true&queryOrder=descending&$top=5&api-version=7.1";
+        string releaseUrl = $"https://vsrm.dev.azure.com/{Uri.EscapeDataString(project)}/{Uri.EscapeDataString(team)}/_apis/release/deployments?definitionId={Uri.EscapeDataString(releaseId)}&latestAttemptsOnly=true&queryOrder=descending&$top=5&api-version=7.1";
 
-        using HttpResponseMessage result = await Send(releaseUrl, headers, token);
+        using HttpResponseMessage result = await Get(releaseUrl, headers, token);
 
         if (!result.IsSuccessStatusCode)
         {
@@ -88,6 +68,11 @@ public sealed class DevOpsReleaseAgent(HttpClient client, IReadOnlyList<PulseAge
 
         foreach (var entry in releaseGroup)
         {
+            if (string.IsNullOrEmpty(entry.StageName))
+            {
+                continue;
+            }
+
             foreach (var release in releases[entry.StageName])
             {
                 try
@@ -99,7 +84,7 @@ public sealed class DevOpsReleaseAgent(HttpClient client, IReadOnlyList<PulseAge
                         reports.Add(report);
                     }
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _logger.ErrorProcessingReleaseDetails(ex, project, team, releaseId, release.Id.ToString());
                 }
@@ -110,7 +95,7 @@ public sealed class DevOpsReleaseAgent(HttpClient client, IReadOnlyList<PulseAge
     private async Task<DeploymentAgentReport?> HandleReleaseDetails(PulseAgentConfiguration option, DateTimeOffset window, DevOpsReleaseDeploymentEnvironment release, IEnumerable<(string name, string values)> headerList, CancellationToken token)
     {
         // Requires Read access to Release
-        using HttpResponseMessage result = await Send(release.Url, headerList, token);
+        using HttpResponseMessage result = await Get(release.Url, headerList, token);
 
         if (!result.IsSuccessStatusCode)
         {
@@ -174,8 +159,8 @@ public sealed record DevOpsReleaseDetailsEnvironment(string Status, DevOpsReleas
             return (null, null);
         }
 
-        DateTimeOffset start = jobs[0].StartTime;
-        DateTimeOffset? end = jobs[^1].FinishTime;
+        DateTimeOffset start = jobs.Min(x => x.StartTime);
+        DateTimeOffset? end = jobs.Where(x => x.FinishTime.HasValue).Select(x => x.FinishTime).DefaultIfEmpty().Max();
 
         return (start, end);
     }

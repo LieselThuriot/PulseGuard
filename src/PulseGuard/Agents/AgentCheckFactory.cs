@@ -18,11 +18,11 @@ public sealed class AgentCheckFactory(HttpClient client, ArmClient armClient, Lo
         return AgentCheckTypeFastString.FromString(type) switch
         {
             AgentCheckType.ApplicationInsights => new ApplicationInsightsAgent(_client, options, authorization, _logger),
-            AgentCheckType.LogAnalyticsWorkspace => new LogAnalyticsWorkspaceAgent(_client, _logsQueryClient, options, authorization, _logger),
+            AgentCheckType.LogAnalyticsWorkspace => new LogAnalyticsWorkspaceAgent(_logsQueryClient, options, _logger),
             AgentCheckType.WebAppDeployment => new WebAppDeploymentAgent(_armClient, options, _logger),
             AgentCheckType.DevOpsDeployment => new DevOpsDeploymentAgent(_client, options, authorization, _logger),
             AgentCheckType.DevOpsRelease => new DevOpsReleaseAgent(_client, options, authorization, _logger),
-            _ => throw new ArgumentOutOfRangeException(nameof(options), type, null)
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, null)
         };
     }
 }

@@ -2,27 +2,25 @@
 using Azure.ResourceManager.AppService;
 using PulseGuard.Entities;
 using PulseGuard.Models;
+using System.Globalization;
 
 namespace PulseGuard.Agents.Implementations;
 
-public sealed class WebAppDeploymentAgent(ArmClient client, IReadOnlyList<PulseAgentConfiguration> options, ILogger<AgentCheck> logger) : IAgentCheck
+public sealed class WebAppDeploymentAgent(ArmClient client, IReadOnlyList<PulseAgentConfiguration> options, ILogger<AgentCheck> logger) : AgentCheck(options)
 {
-    [Flags]
     private enum DeploymentStatus
     {
-        Undefined = 0,
-        NotDeployed = 1,
-        InProgress = 2,
-        Succeeded = 4,
-        PartiallySucceeded = 8,
-        Failed = 16
+        Pending = 0,
+        Building = 1,
+        Deploying = 2,
+        Failed = 3,
+        Succeeded = 4
     }
 
     private readonly ArmClient _client = client;
-    private readonly IReadOnlyList<PulseAgentConfiguration> _options = options;
     private readonly ILogger<AgentCheck> _logger = logger;
 
-    public Task<IReadOnlyList<AgentReport>> CheckAsync(CancellationToken token)
+    public override Task<IReadOnlyList<AgentReport>> CheckAsync(CancellationToken token)
     {
         DateTimeOffset window = AgentConstants.GetDeploymentWindow();
         return IterateDeployments(window, token);
@@ -31,7 +29,7 @@ public sealed class WebAppDeploymentAgent(ArmClient client, IReadOnlyList<PulseA
     private async Task<IReadOnlyList<AgentReport>> IterateDeployments(DateTimeOffset window, CancellationToken token)
     {
         List<AgentReport> reports = [];
-        foreach (PulseAgentConfiguration option in _options)
+        foreach (PulseAgentConfiguration option in Options)
         {
             try
             {
@@ -53,7 +51,7 @@ public sealed class WebAppDeploymentAgent(ArmClient client, IReadOnlyList<PulseA
                                        .Where(x => x.HasData)
                                        .Select(x => x.Data)
                                        .Where(x => x.StartOn.HasValue && x.EndOn.HasValue && x.Status.HasValue)
-                                       .TakeWhile(x => x.StartOn >= window)
+                                       .Where(x => x.StartOn >= window)
                                        .WithCancellation(token);
 
                 await foreach (WebAppDeploymentData deployment in query)
@@ -61,13 +59,15 @@ public sealed class WebAppDeploymentAgent(ArmClient client, IReadOnlyList<PulseA
                     DateTimeOffset start = deployment.StartOn.GetValueOrDefault();
                     DateTimeOffset? end = deployment.EndOn;
 
-                    var status = (DeploymentStatus)deployment.Status.GetValueOrDefault();
+                    int rawStatus = deployment.Status.GetValueOrDefault();
+                    var status = (DeploymentStatus)rawStatus;
+                    string statusText = Enum.IsDefined(status) ? status.ToString() : rawStatus.ToString(CultureInfo.InvariantCulture);
 
                     (string? type, string? commit, string? buildNumber) = GetEnrichments(deployment);
 
                     DeploymentAgentReport report = new(option,
                                                        deployment.Author,
-                                                       status.ToString(),
+                                                       statusText,
                                                        start,
                                                        end,
                                                        type,
@@ -76,7 +76,7 @@ public sealed class WebAppDeploymentAgent(ArmClient client, IReadOnlyList<PulseA
                     reports.Add(report);
                 }
             }
-            catch (Exception innerException)
+            catch (Exception innerException) when (innerException is not OperationCanceledException)
             {
                 _logger.ErrorCheckingDeploymentAgent(innerException);
             }

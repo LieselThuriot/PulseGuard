@@ -25,7 +25,6 @@ public sealed class PulseCheckExecutor(PulseStore store, AuthService authService
 
         PulseReport report;
         var sw = Stopwatch.StartNew();
-        bool success = false;
 
         try
         {
@@ -36,13 +35,12 @@ public sealed class PulseCheckExecutor(PulseStore store, AuthService authService
             sw.Stop();
 
             report = PostProcessReport(report, sw);
-            success = true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             throw;
         }
-        catch (TaskCanceledException ex)
+        catch (OperationCanceledException ex)
         {
             _logger.PulseTimeout(ex);
             report = PulseReport.TimedOut(check.Options);
@@ -69,8 +67,12 @@ public sealed class PulseCheckExecutor(PulseStore store, AuthService authService
             _logger.ErrorCheckingPulse(ex);
             report = PulseReport.Fail(check.Options, "Pulse check failed due to exception", ex.Message);
         }
+        finally
+        {
+            sw.Stop();
+        }
 
-        long elapsedMilliseconds = success ? sw.ElapsedMilliseconds : check.Options.Timeout;
+        long elapsedMilliseconds = report.State is PulseStates.TimedOut ? check.Options.Timeout : sw.ElapsedMilliseconds;
         PulseMetrics.RecordCheck(check.Options.Type, report.State, sw.Elapsed);
         PulseMetrics.RecordCheckResult(check.Options, report.State, sw.Elapsed);
         await _store.StoreAsync(report, DateTimeOffset.UtcNow, elapsedMilliseconds, token);
@@ -78,6 +80,11 @@ public sealed class PulseCheckExecutor(PulseStore store, AuthService authService
 
     public async Task ExecuteAsync(string type, IReadOnlyList<PulseAgentConfiguration> configs, CancellationToken token)
     {
+        if (configs.Count is 0)
+        {
+            return;
+        }
+
         AuthHeader? auth = await _authService.GetAsync(configs[0], token); // Grouped by AuthenticationId
         IAgentCheck check = _agentFactory.Create(type, configs, auth);
 
@@ -93,7 +100,7 @@ public sealed class PulseCheckExecutor(PulseStore store, AuthService authService
         {
             throw;
         }
-        catch (TaskCanceledException ex)
+        catch (OperationCanceledException ex)
         {
             PulseMetrics.RecordAgent(type, "timeout", sw.Elapsed);
             _logger.AgentTimeout(ex);
@@ -127,6 +134,7 @@ public sealed class PulseCheckExecutor(PulseStore store, AuthService authService
                 {
                     PulseAgentReport pulseAgentReport => _store.StoreAsync(pulseAgentReport, creation, token),
                     DeploymentAgentReport deploymentAgentReport => _store.StoreAsync(deploymentAgentReport, token),
+                    _ => throw new NotSupportedException($"Unsupported agent report type: {report.GetType().Name}")
                 });
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

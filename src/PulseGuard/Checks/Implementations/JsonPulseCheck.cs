@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace PulseGuard.Checks.Implementations;
 
-public sealed class JsonPulseCheck(HttpClient client, PulseConfiguration options, AuthHeader? authorization, ILogger<PulseCheck> logger) : PulseCheck(client, options, authorization)
+internal sealed class JsonPulseCheck(HttpClient client, PulseConfiguration options, AuthHeader? authorization, ILogger<PulseCheck> logger) : PulseCheck(client, options, authorization)
 {
     private static readonly JsonDocumentOptions LenientJsonOptions = new()
     {
@@ -18,7 +18,7 @@ public sealed class JsonPulseCheck(HttpClient client, PulseConfiguration options
     protected override async Task<PulseReport> CreateReport(HttpResponseMessage response, CancellationToken token)
     {
         string pulseResponse = await response.Content.ReadAsStringAsync(token);
-        if (string.IsNullOrEmpty(pulseResponse))
+        if (string.IsNullOrWhiteSpace(pulseResponse))
         {
             _logger.PulseCheckFailedWithNullResponse();
             return PulseReport.Fail(Options, "Pulse check failed with null response", null);
@@ -30,6 +30,7 @@ public sealed class JsonPulseCheck(HttpClient client, PulseConfiguration options
             return PulseReport.Fail(Options, "Pulse check failed due to mismatched JSON", pulseResponse);
         }
 
+        _logger.PulseCheckCompletedHealthy();
         return PulseReport.Success(Options);
     }
 

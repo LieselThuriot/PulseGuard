@@ -44,7 +44,7 @@ internal static class PulseStatesFastString
 
     public static bool TryFromString(string state, out PulseStates result)
     {
-        switch (state?.ToLowerInvariant())
+        switch (state?.Trim().ToLowerInvariant())
         {
             case "healthy":
                 result = PulseStates.Healthy;

@@ -32,4 +32,7 @@ public static partial class PulseEvents
 
     [LoggerMessage(EventId = 109, Level = LogLevel.Warning, Message = "Pulse check failed due to mismatched page content")]
     public static partial void PulseCheckFailedDueToMismatchedPageContent(this ILogger logger);
+
+    [LoggerMessage(EventId = 111, Level = LogLevel.Warning, Message = "Pulse check failed due to missing comparison value")]
+    public static partial void PulseCheckFailedDueToMissingComparisonValue(this ILogger logger);
 }

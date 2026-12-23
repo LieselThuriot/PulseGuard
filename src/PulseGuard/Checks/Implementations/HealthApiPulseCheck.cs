@@ -11,7 +11,7 @@ internal sealed class HealthApiPulseCheck(HttpClient client, PulseConfiguration 
     protected override async Task<PulseReport> CreateReport(HttpResponseMessage response, CancellationToken token)
     {
         string? pulseResponseString = await response.Content.ReadAsStringAsync(token);
-        if (pulseResponseString is null)
+        if (string.IsNullOrWhiteSpace(pulseResponseString))
         {
             _logger.PulseCheckFailedWithNullResponse();
             return PulseReport.Fail(Options, "Pulse check failed with null response", null);

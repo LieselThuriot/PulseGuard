@@ -47,4 +47,7 @@ public static partial class PulseEvents
 
     [LoggerMessage(EventId = 164, Level = LogLevel.Error, Message = "Error retrieving build enrichments for build ID {BuildId}")]
     public static partial void ErrorRetrievingBuildEnrichments(this ILogger logger, Exception ex, string buildId);
+
+    [LoggerMessage(EventId = 165, Level = LogLevel.Warning, Message = "Application Insights request failed with status code {StatusCode}")]
+    public static partial void ApplicationInsightsRequestFailed(this ILogger logger, int statusCode);
 }

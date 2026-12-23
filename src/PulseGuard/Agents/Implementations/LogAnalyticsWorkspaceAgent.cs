@@ -3,19 +3,23 @@ using Azure.Monitor.Query.Logs;
 using Azure.Monitor.Query.Logs.Models;
 using PulseGuard.Entities;
 using PulseGuard.Models;
-using PulseGuard.Services;
 using System.Globalization;
 using System.Text;
 
 namespace PulseGuard.Agents.Implementations;
 
-public sealed class LogAnalyticsWorkspaceAgent(HttpClient client, LogsQueryClient logsQueryClient, IReadOnlyList<PulseAgentConfiguration> options, AuthHeader? authorization, ILogger<AgentCheck> logger) : AgentCheck(client, options, authorization)
+public sealed class LogAnalyticsWorkspaceAgent(LogsQueryClient logsQueryClient, IReadOnlyList<PulseAgentConfiguration> options, ILogger<AgentCheck> logger) : AgentCheck(options)
 {
     private readonly LogsQueryClient _logsQueryClient = logsQueryClient;
     private readonly ILogger<AgentCheck> _logger = logger;
 
     public override async Task<IReadOnlyList<AgentReport>> CheckAsync(CancellationToken token)
     {
+        if (Options.Count is 0)
+        {
+            return [];
+        }
+
         try
         {
             DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -38,7 +42,7 @@ public sealed class LogAnalyticsWorkspaceAgent(HttpClient client, LogsQueryClien
             | project AppRoleName, TimeGenerated = todatetime(format_datetime(TimeGenerated, 'yyyy-MM-dd HH:mm')), Name, Value
             | evaluate pivot(Name, any(Value))
             | summarize arg_max(TimeGenerated, *) by AppRoleName
-            | project AppRoleName, CPU = toreal(['% Processor Time Normalized']), Memory = (toreal(['Private Bytes']) / toreal(['Available Bytes']) * 100), IO = toreal(['IO Data Bytes/sec'])
+            | project AppRoleName, CPU = toreal(['% Processor Time Normalized']), Memory = iff(toreal(['Available Bytes']) > 0, toreal(['Private Bytes']) / toreal(['Available Bytes']) * 100, real(null)), IO = toreal(['IO Data Bytes/sec'])
             """;
 
             string workspaceId = Options[0].Location;
@@ -47,17 +51,31 @@ public sealed class LogAnalyticsWorkspaceAgent(HttpClient client, LogsQueryClien
             if (result.Value?.AllTables is not null && result.Value.AllTables.Count is not 0)
             {
                 List<PulseAgentReport> reports = [with(Options.Count)];
+                ILookup<string, PulseAgentConfiguration> configurationsByApp = Options.ToLookup(x => x.ApplicationName, StringComparer.OrdinalIgnoreCase);
 
                 foreach (LogsTableRow row in result.Value.AllTables[0].Rows)
                 {
-                    PulseAgentConfiguration configuration = Options.First(x => x.ApplicationName == row.GetString("AppRoleName"));
-                    reports.Add(new(configuration, LargerThanZero(row.GetDouble("CPU")), LargerThanZero(row.GetDouble("Memory")), LargerThanZero(row.GetDouble("IO"))));
+                    string? appRoleName = row.GetString("AppRoleName");
+
+                    if (string.IsNullOrEmpty(appRoleName) || !configurationsByApp.Contains(appRoleName))
+                    {
+                        continue;
+                    }
+
+                    double? cpu = LargerThanZero(row.GetDouble("CPU"));
+                    double? memory = LargerThanZero(row.GetDouble("Memory"));
+                    double? io = LargerThanZero(row.GetDouble("IO"));
+
+                    foreach (PulseAgentConfiguration configuration in configurationsByApp[appRoleName])
+                    {
+                        reports.Add(new(configuration, cpu, memory, io));
+                    }
                 }
 
                 return reports;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.AgentCheckFailed(ex);
         }

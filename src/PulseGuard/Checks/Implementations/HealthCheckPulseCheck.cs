@@ -4,14 +4,14 @@ using PulseGuard.Services;
 
 namespace PulseGuard.Checks.Implementations;
 
-public sealed class HealthCheckPulseCheck(HttpClient client, PulseConfiguration options, AuthHeader? authorization, ILogger<PulseCheck> logger) : PulseCheck(client, options, authorization)
+internal sealed class HealthCheckPulseCheck(HttpClient client, PulseConfiguration options, AuthHeader? authorization, ILogger<PulseCheck> logger) : PulseCheck(client, options, authorization)
 {
     private readonly ILogger<PulseCheck> _logger = logger;
 
     protected override async Task<PulseReport> CreateReport(HttpResponseMessage response, CancellationToken token)
     {
         string? pulseResponse = await response.Content.ReadAsStringAsync(token);
-        if (pulseResponse is null)
+        if (string.IsNullOrWhiteSpace(pulseResponse))
         {
             _logger.PulseCheckFailedWithNullResponse();
             return PulseReport.Fail(Options, "Pulse check failed with null response", null);

@@ -3,7 +3,7 @@ using PulseGuard.Services;
 
 namespace PulseGuard.Agents.Implementations;
 
-public sealed class ApplicationInsightsAgent(HttpClient client, IReadOnlyList<Entities.PulseAgentConfiguration> options, AuthHeader? authorization, ILogger<AgentCheck> logger) : AgentCheck(client, options, authorization)
+public sealed class ApplicationInsightsAgent(HttpClient client, IReadOnlyList<Entities.PulseAgentConfiguration> options, AuthHeader? authorization, ILogger<AgentCheck> logger) : HttpAgentCheck(client, options, authorization)
 {
     private readonly ILogger<AgentCheck> _logger = logger;
 
@@ -13,7 +13,15 @@ public sealed class ApplicationInsightsAgent(HttpClient client, IReadOnlyList<En
 
         foreach (var option in Options)
         {
-            result.Add(await Query(option, token));
+            try
+            {
+                result.Add(await Query(option, token));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.AgentCheckFailed(ex);
+                result.Add(PulseAgentReport.Fail(option));
+            }
         }
 
         return result;
@@ -21,15 +29,21 @@ public sealed class ApplicationInsightsAgent(HttpClient client, IReadOnlyList<En
 
     private async Task<AgentReport> Query(Entities.PulseAgentConfiguration option, CancellationToken token)
     {
-        using var pulseResponseString = await Post("""
+        using var response = await Post("""
             {
-              "query": "performanceCounters | where timestamp >= ago(10m) | where name in ('Available Bytes', 'Private Bytes', '% Processor Time Normalized', 'IO Data Bytes/sec') | project timestamp = todatetime(format_datetime(timestamp, 'yyyy-MM-dd HH:mm')), name, value | evaluate pivot(name, any(value)) | order by timestamp desc | take 1 | project CPU = toreal(['% Processor Time Normalized']), Memory = (toreal(['Private Bytes']) / toreal(['Available Bytes']) * 100), IO = toreal(['IO Data Bytes/sec'])"
+              "query": "performanceCounters | where timestamp >= ago(10m) | where name in ('Available Bytes', 'Private Bytes', '% Processor Time Normalized', 'IO Data Bytes/sec') | project timestamp = todatetime(format_datetime(timestamp, 'yyyy-MM-dd HH:mm')), name, value | evaluate pivot(name, any(value)) | order by timestamp desc | take 1 | project CPU = toreal(['% Processor Time Normalized']), Memory = iff(toreal(['Available Bytes']) > 0, toreal(['Private Bytes']) / toreal(['Available Bytes']) * 100, real(null)), IO = toreal(['IO Data Bytes/sec'])"
             }
             """, option, token);
 
-        string pulseResponse = await pulseResponseString.Content.ReadAsStringAsync(token);
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.ApplicationInsightsRequestFailed((int)response.StatusCode);
+            return PulseAgentReport.Fail(option);
+        }
 
-        if (pulseResponse is null)
+        string pulseResponse = await response.Content.ReadAsStringAsync(token);
+
+        if (string.IsNullOrWhiteSpace(pulseResponse))
         {
             _logger.CouldNotReadApplicationInsights();
             return PulseAgentReport.Fail(option);
@@ -57,5 +71,5 @@ public sealed class ApplicationInsightsAgent(HttpClient client, IReadOnlyList<En
     }
 
     public sealed record ApplicationInsightsQueryResponse(List<ApplicationInsightsQueryResponseTable> Tables);
-    public sealed record ApplicationInsightsQueryResponseTable(List<List<double>> Rows);
+    public sealed record ApplicationInsightsQueryResponseTable(List<List<double?>> Rows);
 }
