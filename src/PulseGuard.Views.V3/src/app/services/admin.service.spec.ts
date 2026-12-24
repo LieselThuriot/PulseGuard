@@ -379,12 +379,10 @@ describe('AdminService', () => {
       req.flush({ releaseDefinitions: [] });
     });
 
-    it('discoverDevOpsOrganizations should POST the request body', () => {
-      const request = { headers: { Authorization: 'Bearer x' } };
-      service.discoverDevOpsOrganizations(request).subscribe();
+    it('getDevOpsOrganizations should GET the known organizations', () => {
+      service.getDevOpsOrganizations().subscribe();
       const req = httpTesting.expectOne('api/1.0/admin/discovery/devops/organizations');
-      expect(req.request.method).toBe('POST');
-      expect(req.request.body).toEqual(request);
+      expect(req.request.method).toBe('GET');
       req.flush(['org-a']);
     });
 

@@ -29,7 +29,6 @@ public sealed class AdminDiscoveryService(
     internal const string DevOpsHttpClientName = "DevOpsDiscovery";
     internal const string DevOpsHost = "dev.azure.com";
     internal const string DevOpsReleaseHost = "vsrm.dev.azure.com";
-    internal const string DevOpsProfileHost = "app.vssps.visualstudio.com";
     private const string DevOpsContinuationHeader = "x-ms-continuationtoken";
     private const string AuthorizationHeader = "Authorization";
     private const int MaxDevOpsPages = 10;
@@ -316,22 +315,11 @@ public sealed class AdminDiscoveryService(
         return new DevOpsReleaseDiscoveryResult(definitions);
     }
 
-    public async Task<IReadOnlyList<string>> GetDevOpsOrganizationsAsync(DevOpsOrganizationDiscoveryRequest request, IEnumerable<string> knownOrganizations, CancellationToken token)
+    public static IReadOnlyList<string> MergeDevOpsOrganizations(IEnumerable<string?> knownOrganizations, IEnumerable<string?>? configuredOrganizations)
     {
         HashSet<string> organizations = [with(StringComparer.OrdinalIgnoreCase)];
-        foreach (string organization in knownOrganizations)
-        {
-            if (!string.IsNullOrWhiteSpace(organization))
-            {
-                organizations.Add(organization.Trim());
-            }
-        }
-
-        if (request.Credential is not null || HasAuthorization(SanitizeHeaders(request.Headers)))
-        {
-            organizations.UnionWith(await FetchDevOpsAccountNamesAsync(request, token));
-        }
-
+        AddOrganizations(organizations, knownOrganizations);
+        AddOrganizations(organizations, configuredOrganizations);
         return [.. organizations.Order(StringComparer.OrdinalIgnoreCase)];
     }
 
@@ -351,74 +339,20 @@ public sealed class AdminDiscoveryService(
             .Order(StringComparer.OrdinalIgnoreCase)];
     }
 
-    // Best effort: single-organization PATs and service principals cannot read the profile API, so failures yield an empty list.
-    private async Task<IReadOnlyList<string>> FetchDevOpsAccountNamesAsync(DevOpsOrganizationDiscoveryRequest request, CancellationToken token)
+    private static void AddOrganizations(HashSet<string> target, IEnumerable<string?>? values)
     {
-        try
+        if (values is null)
         {
-            IReadOnlyList<AuthHeader> headers = await ResolveDevOpsHeadersAsync(request.Credential, request.Headers, token);
+            return;
+        }
 
-            DevOpsProfileResponse? profile = await GetDevOpsProfileResourceAsync(
-                "profile/profiles/me?api-version=7.1", headers, "profile", PulseSerializerContext.Default.DevOpsProfileResponse, token);
-            if (profile is null)
+        foreach (string? value in values)
+        {
+            if (value?.Trim() is { Length: > 0 } trimmed && IsValidDevOpsSegment(trimmed))
             {
-                return [];
+                target.Add(trimmed);
             }
-
-            if (!TryParseGuid(profile.Id, out Guid memberId))
-            {
-                _logger.DevOpsOrganizationLookupInvalidProfile();
-                return [];
-            }
-
-            DevOpsAccountListResponse? accounts = await GetDevOpsProfileResourceAsync(
-                $"accounts?memberId={memberId:D}&api-version=7.1", headers, "accounts", PulseSerializerContext.Default.DevOpsAccountListResponse, token);
-
-            return [.. (accounts?.Value ?? [])
-                .Select(static x => x.AccountName)
-                .OfType<string>()
-                .Where(IsValidDevOpsSegment)];
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex) when (ex is AdminDiscoveryException or ArgumentException || IsUpstreamException(ex))
-        {
-            _logger.DevOpsOrganizationLookupFailed(ex.GetType().Name);
-            return [];
-        }
-    }
-
-    private async Task<TResponse?> GetDevOpsProfileResourceAsync<TResponse>(
-        string apiPathAndQuery,
-        IReadOnlyList<AuthHeader> headers,
-        string resource,
-        JsonTypeInfo<TResponse> typeInfo,
-        CancellationToken token)
-        where TResponse : class
-    {
-        Uri uri = new($"https://{DevOpsProfileHost}/_apis/{apiPathAndQuery}");
-        if (!IsAllowedDevOpsProfileUri(uri))
-        {
-            throw new ArgumentException("Invalid Azure DevOps profile address.");
-        }
-
-        HttpClient client = _httpClientFactory.CreateClient(DevOpsHttpClientName);
-        using HttpRequestMessage request = new(HttpMethod.Get, uri);
-        foreach (AuthHeader header in headers)
-        {
-            header.ApplyTo(request);
-        }
-
-        using HttpResponseMessage response = await client.SendAsync(request, token);
-        if (response.StatusCode is not HttpStatusCode.OK)
-        {
-            _logger.DevOpsOrganizationLookupStatusCode(resource, (int)response.StatusCode);
-            return null;
-        }
-
-        return await typeInfo.DeserializeAsync(response, token);
     }
 
     internal static bool IsValidDevOpsSegment(string? value)
@@ -463,12 +397,6 @@ public sealed class AdminDiscoveryService(
 
         return uri;
     }
-
-    internal static bool IsAllowedDevOpsProfileUri(Uri uri)
-        => string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(uri.Host, DevOpsProfileHost, StringComparison.OrdinalIgnoreCase)
-            && uri.IsDefaultPort
-            && string.IsNullOrEmpty(uri.UserInfo);
 
     internal static bool IsAllowedDevOpsUri(Uri uri)
         => string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)

@@ -874,139 +874,23 @@ public sealed class AdminDiscoveryTests
     }
 
     [Fact]
-    public static async Task GetDevOpsOrganizationsAsync_ReturnsKnownOrganizationsOnly_WithoutAuthentication()
+    public static void MergeDevOpsOrganizations_MergesTrimsDeduplicatesSortsAndFiltersInvalid()
     {
-        using StubHandler handler = new(_ => throw new InvalidOperationException("No request expected."));
+        IReadOnlyList<string> result = AdminDiscoveryService.MergeDevOpsOrganizations(
+            [" zeta ", "Contoso", "", "  ", null, "contoso", "../evil", "bad/org"],
+            ["Alpha", "CONTOSO", " beta ", "", "   ", null, "org?x=1", "a..b"]);
 
-        IReadOnlyList<string> result = await CreateService(handler).GetDevOpsOrganizationsAsync(
-            new(null, new() { ["Authorization"] = " ", ["X-Custom"] = "value" }), [" zeta ", "Contoso", "", "  ", null!, "contoso"], CancellationToken.None);
-
-        Assert.Equal(["Contoso", "zeta"], result);
+        Assert.Equal(["Alpha", "beta", "Contoso", "zeta"], result);
     }
 
     [Fact]
-    public static async Task GetDevOpsOrganizationsAsync_MergesKnownOrganizationsWithAccounts()
+    public static void MergeDevOpsOrganizations_HandlesNullAndEmptyInputs()
     {
-        List<string> urls = [];
-        using StubHandler handler = new(request =>
-        {
-            urls.Add(request.RequestUri!.AbsoluteUri);
-            Assert.Equal("Basic header-secret", Assert.Single(request.Headers.GetValues("Authorization")));
-            return request.RequestUri.AbsolutePath.EndsWith("/profiles/me", StringComparison.Ordinal)
-                ? Json($$"""{ "id": "{{ProfileId.ToUpperInvariant()}}" }""")
-                : Json("""{ "value": [{ "accountName": "CONTOSO" }, { "accountName": "Alpha" }, { "accountName": " " }, { "accountName": null }, { "accountName": "bad/org" }] }""");
-        });
-
-        IReadOnlyList<string> result = await CreateService(handler).GetDevOpsOrganizationsAsync(OrganizationsRequest(), ["zeta", "contoso"], CancellationToken.None);
-
-        Assert.Equal(["Alpha", "contoso", "zeta"], result);
-        Assert.Equal(
-            [
-                "https://app.vssps.visualstudio.com/_apis/profile/profiles/me?api-version=7.1",
-                $"https://app.vssps.visualstudio.com/_apis/accounts?memberId={ProfileId}&api-version=7.1",
-            ],
-            urls);
+        Assert.Equal(["Contoso"], AdminDiscoveryService.MergeDevOpsOrganizations(["Contoso"], null));
+        Assert.Equal(["Contoso"], AdminDiscoveryService.MergeDevOpsOrganizations(["Contoso"], []));
+        Assert.Equal(["Alpha"], AdminDiscoveryService.MergeDevOpsOrganizations([], ["Alpha"]));
+        Assert.Empty(AdminDiscoveryService.MergeDevOpsOrganizations([], null));
     }
-
-    [Theory]
-    [InlineData(203, false)]
-    [InlineData(302, false)]
-    [InlineData(401, false)]
-    [InlineData(403, false)]
-    [InlineData(500, false)]
-    [InlineData(401, true)]
-    public static async Task GetDevOpsOrganizationsAsync_FallsBackToKnownOrganizations_OnNon200Status(int statusCode, bool failAccounts)
-    {
-        using StubHandler handler = new(request =>
-            failAccounts && request.RequestUri!.AbsolutePath.EndsWith("/profiles/me", StringComparison.Ordinal)
-                ? Json($$"""{ "id": "{{ProfileId}}" }""")
-                : new HttpResponseMessage((HttpStatusCode)statusCode) { Content = new StringContent("upstream-body") });
-        CapturingLogger<AdminDiscoveryService> logger = new();
-
-        IReadOnlyList<string> result = await CreateService(handler, logger: logger).GetDevOpsOrganizationsAsync(OrganizationsRequest(), ["contoso"], CancellationToken.None);
-
-        Assert.Equal(["contoso"], result);
-        (LogLevel _, int eventId, string message) = Assert.Single(logger.Entries);
-        Assert.Equal(1039, eventId);
-        Assert.Contains($"HTTP {statusCode}", message);
-        Assert.DoesNotContain("upstream-body", message);
-        Assert.DoesNotContain("header-secret", message);
-    }
-
-    [Fact]
-    public static async Task GetDevOpsOrganizationsAsync_FallsBackToKnownOrganizations_OnUpstreamException()
-    {
-        using StubHandler throwing = new(_ => throw new HttpRequestException("header-secret"));
-        using StubHandler malformed = new(_ => Json("<html>"));
-
-        foreach (StubHandler handler in new[] { throwing, malformed })
-        {
-            CapturingLogger<AdminDiscoveryService> logger = new();
-
-            IReadOnlyList<string> result = await CreateService(handler, logger: logger).GetDevOpsOrganizationsAsync(OrganizationsRequest(), ["contoso"], CancellationToken.None);
-
-            Assert.Equal(["contoso"], result);
-            (LogLevel _, int eventId, string message) = Assert.Single(logger.Entries);
-            Assert.Equal(1040, eventId);
-            Assert.DoesNotContain("header-secret", message);
-        }
-    }
-
-    [Fact]
-    public static async Task GetDevOpsOrganizationsAsync_FallsBackToKnownOrganizations_WhenCredentialCannotBeResolved()
-    {
-        using StubHandler handler = new(_ => throw new InvalidOperationException("No request expected."));
-        using MemoryCache cache = new(new MemoryCacheOptions());
-        CapturingLogger<AdminDiscoveryService> logger = new();
-
-        // Nothing is cached and the auth service has no storage, so resolving the credential fails.
-        IReadOnlyList<string> result = await CreateService(handler, cache, logger).GetDevOpsOrganizationsAsync(
-            new(new CredentialOverview(CredentialType.Basic, "missing"), null), ["contoso"], CancellationToken.None);
-
-        Assert.Equal(["contoso"], result);
-        Assert.Contains(logger.Entries, x => x.EventId == 1035);
-    }
-
-    [Theory]
-    [InlineData("null")]
-    [InlineData("\"\"")]
-    [InlineData("\"me\"")]
-    [InlineData("\"11111111-2222-3333-4444-555555555555&x=1\"")]
-    public static async Task GetDevOpsOrganizationsAsync_RejectsInvalidProfileIds(string id)
-    {
-        int calls = 0;
-        using StubHandler handler = new(_ =>
-        {
-            calls++;
-            return Json($$"""{ "id": {{id}} }""");
-        });
-
-        IReadOnlyList<string> result = await CreateService(handler).GetDevOpsOrganizationsAsync(OrganizationsRequest(), ["contoso"], CancellationToken.None);
-
-        Assert.Equal(["contoso"], result);
-        Assert.Equal(1, calls);
-    }
-
-    [Fact]
-    public static async Task GetDevOpsOrganizationsAsync_PropagatesCallerCancellation()
-    {
-        using CancellationTokenSource source = new();
-        await source.CancelAsync();
-        using StubHandler handler = new((_, ct) => Task.FromCanceled<HttpResponseMessage>(ct));
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => CreateService(handler).GetDevOpsOrganizationsAsync(OrganizationsRequest(), ["contoso"], source.Token));
-    }
-
-    [Theory]
-    [InlineData("https://app.vssps.visualstudio.com/_apis/accounts", true)]
-    [InlineData("http://app.vssps.visualstudio.com/_apis/accounts", false)]
-    [InlineData("https://app.vssps.visualstudio.com:8443/_apis/accounts", false)]
-    [InlineData("https://user@app.vssps.visualstudio.com/_apis/accounts", false)]
-    [InlineData("https://app.vssps.visualstudio.com.evil.com/_apis/accounts", false)]
-    [InlineData("https://dev.azure.com/_apis/accounts", false)]
-    public static void IsAllowedDevOpsProfileUri_OnlyAcceptsProfileHost(string uri, bool expected)
-        => Assert.Equal(expected, AdminDiscoveryService.IsAllowedDevOpsProfileUri(new Uri(uri)));
 
     [Theory]
     [InlineData(null)]
@@ -1075,20 +959,14 @@ public sealed class AdminDiscoveryTests
     }
 
     [Fact]
-    public static void SerializerContext_RoundTrips_OrganizationAndProjectsRequests()
+    public static void SerializerContext_RoundTrips_ProjectsRequest()
     {
         CredentialOverview credential = new(CredentialType.Basic, "pat");
-        DevOpsOrganizationDiscoveryRequest organizations = new(credential, new() { ["X-Custom"] = "value" });
         DevOpsProjectsDiscoveryRequest projects = new("contoso", credential, new() { ["X-Custom"] = "value" });
 
-        string organizationsJson = JsonSerializer.Serialize(organizations, PulseSerializerContext.Default.DevOpsOrganizationDiscoveryRequest);
         string projectsJson = JsonSerializer.Serialize(projects, PulseSerializerContext.Default.DevOpsProjectsDiscoveryRequest);
-        DevOpsOrganizationDiscoveryRequest? organizationsResult = JsonSerializer.Deserialize(organizationsJson, PulseSerializerContext.Default.DevOpsOrganizationDiscoveryRequest);
         DevOpsProjectsDiscoveryRequest? projectsResult = JsonSerializer.Deserialize(projectsJson, PulseSerializerContext.Default.DevOpsProjectsDiscoveryRequest);
 
-        Assert.NotNull(organizationsResult);
-        Assert.Equal(credential, organizationsResult.Credential);
-        Assert.Equal(organizations.Headers, organizationsResult.Headers);
         Assert.NotNull(projectsResult);
         Assert.Equal("contoso", projectsResult.Organization);
         Assert.Equal(credential, projectsResult.Credential);
@@ -1096,40 +974,38 @@ public sealed class AdminDiscoveryTests
     }
 
     [Fact]
-    public static void SerializerContext_RoundTrips_OrganizationAndProjectUpstreamPayloads()
+    public static void SerializerContext_RoundTrips_ProjectUpstreamPayload()
     {
-        const string profileJson = """{"id":"11111111-2222-3333-4444-555555555555"}""";
-        const string accountsJson = """{"value":[{"accountName":"contoso"}]}""";
         const string projectsJson = """{"value":[{"name":"My Project"}]}""";
 
-        DevOpsProfileResponse? profile = JsonSerializer.Deserialize(profileJson, PulseSerializerContext.Default.DevOpsProfileResponse);
-        DevOpsAccountListResponse? accounts = JsonSerializer.Deserialize(accountsJson, PulseSerializerContext.Default.DevOpsAccountListResponse);
         DevOpsProjectListResponse? projects = JsonSerializer.Deserialize(projectsJson, PulseSerializerContext.Default.DevOpsProjectListResponse);
 
-        Assert.Equal(ProfileId, profile!.Id);
-        Assert.Equal("contoso", Assert.Single(accounts!.Value!).AccountName);
         Assert.Equal("My Project", Assert.Single(projects!.Value!).Name);
-        Assert.Equal(profileJson, JsonSerializer.Serialize(profile, PulseSerializerContext.Default.DevOpsProfileResponse));
-        Assert.Equal(accountsJson, JsonSerializer.Serialize(accounts, PulseSerializerContext.Default.DevOpsAccountListResponse));
         Assert.Equal(projectsJson, JsonSerializer.Serialize(projects, PulseSerializerContext.Default.DevOpsProjectListResponse));
     }
 
-    [Theory]
-    [InlineData("organizations")]
-    [InlineData("projects")]
-    public static async Task OrganizationAndProjectRoutes_RejectUnauthenticatedAndNonAdminRequests(string route)
+    [Fact]
+    public static async Task OrganizationAndProjectRoutes_RejectUnauthenticatedAndNonAdminRequests()
     {
         using StubHandler handler = new(_ => throw new InvalidOperationException("No upstream call expected."));
         await using WebApplication app = await CreateDiscoveryRouteTestAppAsync(CreateService(handler));
         using HttpClient client = app.GetTestClient();
-        string url = $"/api/1.0/admin/discovery/devops/{route}";
+        const string organizationsUrl = "/api/1.0/admin/discovery/devops/organizations";
+        const string projectsUrl = "/api/1.0/admin/discovery/devops/projects";
 
-        using HttpResponseMessage unauthenticated = await client.PostAsJsonAsync(url, ProjectsRequest());
-        Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
+        using HttpResponseMessage unauthOrgs = await client.GetAsync(organizationsUrl);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthOrgs.StatusCode);
+
+        using HttpResponseMessage unauthProjects = await client.PostAsJsonAsync(projectsUrl, ProjectsRequest());
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthProjects.StatusCode);
 
         client.DefaultRequestHeaders.Add(RouteTestAuthHandler.RoleHeader, "Viewer");
-        using HttpResponseMessage nonAdmin = await client.PostAsJsonAsync(url, ProjectsRequest());
-        Assert.Equal(HttpStatusCode.Forbidden, nonAdmin.StatusCode);
+
+        using HttpResponseMessage nonAdminOrgs = await client.GetAsync(organizationsUrl);
+        Assert.Equal(HttpStatusCode.Forbidden, nonAdminOrgs.StatusCode);
+
+        using HttpResponseMessage nonAdminProjects = await client.PostAsJsonAsync(projectsUrl, ProjectsRequest());
+        Assert.Equal(HttpStatusCode.Forbidden, nonAdminProjects.StatusCode);
     }
 
     [Fact]
@@ -1164,7 +1040,7 @@ public sealed class AdminDiscoveryTests
     }
 
     [Fact]
-    public static async Task OrganizationsRoute_LoadsKnownOrganizationsFromAgentConfigurations()
+    public static async Task OrganizationsRoute_MergesKnownAndConfiguredOrganizations()
     {
         string? tableQuery = null;
         using StubHandler tableHandler = new(request =>
@@ -1182,24 +1058,21 @@ public sealed class AdminDiscoveryTests
             """);
         });
         using StubHandler handler = new(_ => throw new InvalidOperationException("No upstream call expected."));
-        await using WebApplication app = await CreateDiscoveryRouteTestAppAsync(CreateService(handler), tableHandler);
+        await using WebApplication app = await CreateDiscoveryRouteTestAppAsync(
+            CreateService(handler),
+            tableHandler,
+            devOpsOrganizations: ["Alpha", "CONTOSO", " beta ", "../invalid"]);
         using HttpClient client = app.GetTestClient();
         client.DefaultRequestHeaders.Add(RouteTestAuthHandler.RoleHeader, AuthSetup.AdministratorPolicy);
 
-        using HttpResponseMessage response = await client.PostAsJsonAsync(
-            "/api/1.0/admin/discovery/devops/organizations", new DevOpsOrganizationDiscoveryRequest(null, null));
+        using HttpResponseMessage response = await client.GetAsync("/api/1.0/admin/discovery/devops/organizations");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(["Contoso", "zeta"], await response.Content.ReadFromJsonAsync<List<string>>());
+        Assert.Equal(["Alpha", "beta", "Contoso", "zeta"], await response.Content.ReadFromJsonAsync<List<string>>());
         Assert.NotNull(tableQuery);
         Assert.Contains("RowKey eq 'DevOpsDeployment'", tableQuery);
         Assert.Contains("RowKey eq 'DevOpsRelease'", tableQuery);
     }
-
-    private const string ProfileId = "11111111-2222-3333-4444-555555555555";
-
-    private static DevOpsOrganizationDiscoveryRequest OrganizationsRequest()
-        => new(null, new() { ["Authorization"] = "Basic header-secret" });
 
     private static DevOpsProjectsDiscoveryRequest ProjectsRequest()
         => new("contoso", null, new() { ["Authorization"] = "Basic header-secret" });
@@ -1248,11 +1121,15 @@ public sealed class AdminDiscoveryTests
             Retry = { MaxRetries = 0 },
         });
 
-    private static async Task<WebApplication> CreateDiscoveryRouteTestAppAsync(AdminDiscoveryService service, StubHandler? tableHandler = null)
+    private static async Task<WebApplication> CreateDiscoveryRouteTestAppAsync(
+        AdminDiscoveryService service,
+        StubHandler? tableHandler = null,
+        string[]? devOpsOrganizations = null)
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.ConfigureHttpJsonOptions(x => x.SerializerOptions.TypeInfoResolverChain.Insert(0, PulseSerializerContext.Default));
+        builder.Services.Configure<PulseOptions>(x => x.DevOpsOrganizations = devOpsOrganizations);
         builder.Services.AddSingleton(service);
         AddStubPulseContext(builder.Services, tableHandler ?? new StubHandler(_ => throw new InvalidOperationException("No storage call expected.")));
         builder.Services.AddAuthentication(RouteTestAuthHandler.SchemeName)

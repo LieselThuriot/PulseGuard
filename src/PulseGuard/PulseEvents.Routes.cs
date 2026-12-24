@@ -117,13 +117,4 @@ public static partial class PulseEvents
 
     [LoggerMessage(EventId = 1038, Level = LogLevel.Warning, Message = "Truncated Azure DevOps {Resource} discovery for {Organization}/{Project} after reaching the maximum of {MaxPages} pages")]
     public static partial void DevOpsDiscoveryPagingTruncated(this ILogger logger, string resource, string organization, string project, int maxPages);
-
-    [LoggerMessage(EventId = 1039, Level = LogLevel.Information, Message = "Azure DevOps returned HTTP {StatusCode} for the {Resource} lookup; only known organizations are listed")]
-    public static partial void DevOpsOrganizationLookupStatusCode(this ILogger logger, string resource, int statusCode);
-
-    [LoggerMessage(EventId = 1040, Level = LogLevel.Warning, Message = "Azure DevOps organization lookup failed ({ErrorType}); only known organizations are listed")]
-    public static partial void DevOpsOrganizationLookupFailed(this ILogger logger, string errorType);
-
-    [LoggerMessage(EventId = 1041, Level = LogLevel.Warning, Message = "Azure DevOps returned a profile without a valid ID; only known organizations are listed")]
-    public static partial void DevOpsOrganizationLookupInvalidProfile(this ILogger logger);
 }

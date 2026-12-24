@@ -296,124 +296,116 @@
             </div>
           }
 
-          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-            <button
-              type="button"
-              class="btn btn-sm btn-outline-primary"
-              [disabled]="loadingDevOpsOrgs()"
-              (click)="loadDevOpsOrganizations()"
-            >
-              @if (loadingDevOpsOrgs()) {
-                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-              } @else {
-                <i class="bi bi-building me-1" aria-hidden="true"></i>
-              }
-              {{ devOpsOrgsLoaded() ? 'Reload Organizations' : 'Load Organizations' }}
-            </button>
-
-            @if (trimmedOrg() && !devOpsProjectsLoaded()) {
-              <button
-                type="button"
-                class="btn btn-sm btn-outline-secondary"
-                [disabled]="loadingDevOpsProjects()"
-                (click)="loadDevOpsProjects()"
-              >
-                @if (loadingDevOpsProjects()) {
-                  <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-                } @else {
-                  <i class="bi bi-folder2-open me-1" aria-hidden="true"></i>
+          <div class="row g-2 mb-2">
+            <div class="col-md-6">
+              <label for="devops-org-input" class="form-label form-label-sm mb-1">Organization</label>
+              <div class="input-group input-group-sm">
+                <input
+                  id="devops-org-input"
+                  type="text"
+                  class="form-control"
+                  list="devops-org-suggestions"
+                  placeholder="e.g. my-org"
+                  [value]="trimmedOrg()"
+                  (input)="onDevOpsOrgInput($event)"
+                  (keydown.enter)="$event.preventDefault(); loadDevOpsProjects()"
+                />
+                <button
+                  type="button"
+                  class="btn btn-outline-primary text-nowrap"
+                  [disabled]="loadingDevOpsProjects() || !trimmedOrg() || !hasDevOpsAuth()"
+                  (click)="loadDevOpsProjects()"
+                >
+                  @if (loadingDevOpsProjects()) {
+                    <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                  } @else {
+                    <i class="bi bi-folder2-open me-1" aria-hidden="true"></i>
+                  }
+                  {{ devOpsProjectsLoaded() ? 'Reload Projects' : 'Load Projects' }}
+                </button>
+              </div>
+              <datalist id="devops-org-suggestions">
+                @for (org of devOpsOrgs(); track org) {
+                  <option [value]="org"></option>
                 }
-                Load Projects
-              </button>
-            }
-
-            @if (canLoadDevOps() && type === AgentCheckType.DevOpsDeployment) {
-              <button
-                type="button"
-                class="btn btn-sm btn-outline-secondary"
-                [disabled]="loadingDevOps()"
-                (click)="loadDevOpsDeployments()"
-              >
-                @if (loadingDevOps()) {
-                  <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-                } @else {
-                  <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i>
-                }
-                {{ devOpsDeploymentsLoaded() ? 'Reload Environments & Pipelines' : 'Load Environments & Pipelines' }}
-              </button>
-            }
-
-            @if (canLoadDevOps() && type === AgentCheckType.DevOpsRelease) {
-              <button
-                type="button"
-                class="btn btn-sm btn-outline-secondary"
-                [disabled]="loadingDevOps()"
-                (click)="loadDevOpsReleases()"
-              >
-                @if (loadingDevOps()) {
-                  <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-                } @else {
-                  <i class="bi bi-rocket-takeoff me-1" aria-hidden="true"></i>
-                }
-                {{ devOpsReleasesLoaded() ? 'Reload Release Pipelines' : 'Load Release Pipelines' }}
-              </button>
-            }
-          </div>
-
-          @if (devOpsOrgsLoaded() || loadingDevOpsProjects() || devOpsProjectsLoaded()) {
-            <div class="row g-2 mb-2">
-              @if (devOpsOrgsLoaded()) {
-                <div class="col-md-6">
-                  <label for="discovery-devops-org" class="form-label small mb-1">Organization</label>
-                  <select
-                    id="discovery-devops-org"
-                    class="form-select form-select-sm"
-                    [disabled]="devOpsOrgs().length === 0"
-                    [value]="selectedDevOpsOrg()"
-                    (change)="onDevOpsOrgSelected($event)"
-                  >
-                    <option value="">
-                      {{ devOpsOrgs().length ? '-- Select an organization --' : 'No organizations found' }}
-                    </option>
-                    @for (org of devOpsOrgs(); track org) {
-                      <option [value]="org" [selected]="org === selectedDevOpsOrg()">{{ org }}</option>
-                    }
-                  </select>
-                </div>
-              }
-
-              @if (loadingDevOpsProjects() || devOpsProjectsLoaded()) {
-                <div class="col-md-6">
-                  <label for="discovery-devops-project" class="form-label small mb-1">
-                    Project
-                    @if (loadingDevOpsProjects()) {
-                      <span class="spinner-border spinner-border-sm ms-1" aria-hidden="true"></span>
-                    }
-                  </label>
-                  <select
-                    id="discovery-devops-project"
-                    class="form-select form-select-sm"
-                    [disabled]="loadingDevOpsProjects() || devOpsProjects().length === 0"
-                    [value]="selectedDevOpsProject()"
-                    (change)="onDevOpsProjectSelected($event)"
-                  >
-                    <option value="">
-                      {{ devOpsProjects().length ? '-- Select a project --' : 'No projects found' }}
-                    </option>
-                    @for (proj of devOpsProjects(); track proj) {
-                      <option [value]="proj" [selected]="proj === selectedDevOpsProject()">{{ proj }}</option>
-                    }
-                  </select>
+              </datalist>
+              @if (devOpsOrgs().length > 0) {
+                <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                  @for (org of devOpsOrgs(); track org) {
+                    <button
+                      type="button"
+                      class="btn btn-sm py-0 px-2"
+                      [class.btn-primary]="trimmedOrg() === org"
+                      [class.btn-outline-secondary]="trimmedOrg() !== org"
+                      (click)="selectKnownDevOpsOrg(org)"
+                    >
+                      {{ org }}
+                    </button>
+                  }
                 </div>
               }
             </div>
-          }
 
-          @if (devOpsOrgsLoaded() && devOpsOrgs().length === 0) {
-            <p class="small text-body-secondary mb-2">
-              <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
-              No Azure DevOps organizations were discovered. You can still enter an Organization manually and click <strong>Load Projects</strong>.
-            </p>
+            @if (loadingDevOpsProjects() || devOpsProjectsLoaded()) {
+              <div class="col-md-6">
+                <label for="discovery-devops-project" class="form-label small mb-1">
+                  Project
+                  @if (loadingDevOpsProjects()) {
+                    <span class="spinner-border spinner-border-sm ms-1" aria-hidden="true"></span>
+                  }
+                </label>
+                <select
+                  id="discovery-devops-project"
+                  class="form-select form-select-sm"
+                  [disabled]="loadingDevOpsProjects() || devOpsProjects().length === 0"
+                  [value]="selectedDevOpsProject()"
+                  (change)="onDevOpsProjectSelected($event)"
+                >
+                  <option value="">
+                    {{ devOpsProjects().length ? '-- Select a project --' : 'No projects found' }}
+                  </option>
+                  @for (proj of devOpsProjects(); track proj) {
+                    <option [value]="proj" [selected]="proj === selectedDevOpsProject()">{{ proj }}</option>
+                  }
+                </select>
+              </div>
+            }
+          </div>
+
+          @if (canLoadDevOps()) {
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+              @if (type === AgentCheckType.DevOpsDeployment) {
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline-secondary"
+                  [disabled]="loadingDevOps()"
+                  (click)="loadDevOpsDeployments()"
+                >
+                  @if (loadingDevOps()) {
+                    <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                  } @else {
+                    <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i>
+                  }
+                  {{ devOpsDeploymentsLoaded() ? 'Reload Environments & Pipelines' : 'Load Environments & Pipelines' }}
+                </button>
+              }
+
+              @if (type === AgentCheckType.DevOpsRelease) {
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline-secondary"
+                  [disabled]="loadingDevOps()"
+                  (click)="loadDevOpsReleases()"
+                >
+                  @if (loadingDevOps()) {
+                    <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                  } @else {
+                    <i class="bi bi-rocket-takeoff me-1" aria-hidden="true"></i>
+                  }
+                  {{ devOpsReleasesLoaded() ? 'Reload Release Pipelines' : 'Load Release Pipelines' }}
+                </button>
+              }
+            </div>
           }
 
           @if (type === AgentCheckType.DevOpsDeployment) {

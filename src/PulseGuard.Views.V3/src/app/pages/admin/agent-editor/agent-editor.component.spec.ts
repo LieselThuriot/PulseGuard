@@ -41,6 +41,7 @@ describe('AgentEditorComponent', () => {
       getAzureWebApps: vi.fn().mockReturnValue(of([])),
       discoverDevOpsDeployments: vi.fn().mockReturnValue(of({ environments: [], buildDefinitions: [] })),
       discoverDevOpsReleases: vi.fn().mockReturnValue(of({ releaseDefinitions: [] })),
+      getDevOpsOrganizations: vi.fn(() => of([])),
     };
 
     await TestBed.configureTestingModule({

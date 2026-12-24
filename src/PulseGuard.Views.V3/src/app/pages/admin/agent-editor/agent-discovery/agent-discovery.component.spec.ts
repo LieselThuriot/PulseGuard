@@ -24,7 +24,7 @@ describe('AgentDiscoveryComponent', () => {
     getAzureWebApps: ReturnType<typeof vi.fn>;
     discoverDevOpsDeployments: ReturnType<typeof vi.fn>;
     discoverDevOpsReleases: ReturnType<typeof vi.fn>;
-    discoverDevOpsOrganizations: ReturnType<typeof vi.fn>;
+    getDevOpsOrganizations: ReturnType<typeof vi.fn>;
     discoverDevOpsProjects: ReturnType<typeof vi.fn>;
   };
 
@@ -56,7 +56,7 @@ describe('AgentDiscoveryComponent', () => {
       getAzureWebApps: vi.fn().mockReturnValue(of(webApps)),
       discoverDevOpsDeployments: vi.fn().mockReturnValue(of(deployments)),
       discoverDevOpsReleases: vi.fn().mockReturnValue(of(releases)),
-      discoverDevOpsOrganizations: vi.fn().mockReturnValue(of(['my-org', 'other-org'])),
+      getDevOpsOrganizations: vi.fn(() => of(['my-org', 'other-org'])),
       discoverDevOpsProjects: vi.fn().mockReturnValue(of(['my-project', 'other-project'])),
     };
 
@@ -364,24 +364,175 @@ describe('AgentDiscoveryComponent', () => {
   });
 
   describe('Azure DevOps organization & project discovery', () => {
+    const devOpsProjectsRequest = { organization: 'my-org', credential, headers: undefined };
+
     function setCredential(): void {
       fixture.componentRef.setInput('credential', credential);
       fixture.detectChanges();
     }
 
-    it('loads organizations without a credential or headers and populates the Organization dropdown', () => {
-      setAgentType(AgentCheckType.DevOpsDeployment);
+    function typeOrganization(value: string): void {
+      const input = query<HTMLInputElement>('#devops-org-input');
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    }
 
-      click(buttonByText('Load Organizations'));
-      expect(adminService.discoverDevOpsOrganizations).toHaveBeenCalledWith({
-        credential: undefined,
-        headers: undefined,
+    function pressEnterInOrganization(): void {
+      const input = query<HTMLInputElement>('#devops-org-input');
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      fixture.detectChanges();
+    }
+
+    function orgChip(org: string): HTMLButtonElement {
+      return buttonByText(org);
+    }
+
+    describe('known organizations', () => {
+      it('auto-loads organizations when entering a DevOps type and renders chips and datalist options', () => {
+        setAgentType(AgentCheckType.DevOpsDeployment);
+
+        expect(adminService.getDevOpsOrganizations).toHaveBeenCalledTimes(1);
+        expect(orgChip('my-org').textContent?.trim()).toBe('my-org');
+        expect(orgChip('other-org')).toBeTruthy();
+
+        const options = Array.from(query<HTMLDataListElement>('#devops-org-suggestions').options).map(
+          (opt) => opt.value,
+        );
+        expect(options).toEqual(['my-org', 'other-org']);
       });
 
-      const options = Array.from(query<HTMLSelectElement>('#discovery-devops-org').options).map(
-        (opt) => opt.value,
-      );
-      expect(options).toEqual(['', 'my-org', 'other-org']);
+      it('does not load organizations for non-DevOps types', () => {
+        setAgentType(AgentCheckType.WebAppDeployment);
+        expect(adminService.getDevOpsOrganizations).not.toHaveBeenCalled();
+      });
+
+      it('silently ignores errors from getDevOpsOrganizations', () => {
+        adminService.getDevOpsOrganizations.mockReturnValue(
+          throwError(() => new HttpErrorResponse({ error: 'Orgs unavailable', status: 500 })),
+        );
+
+        setAgentType(AgentCheckType.DevOpsDeployment);
+
+        expect(component.devOpsOrgs()).toEqual([]);
+        expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+        expect(fixture.nativeElement.querySelector('#devops-org-suggestions option')).toBeNull();
+      });
+    });
+
+    describe('manual organization entry', () => {
+      beforeEach(() => {
+        setAgentType(AgentCheckType.DevOpsDeployment);
+        setCredential();
+      });
+
+      it('emits the typed organization without calling discoverDevOpsProjects', () => {
+        const fieldsSelected = captureFieldsSelected();
+
+        typeOrganization('typed-org');
+
+        expect(fieldsSelected).toHaveBeenCalledWith({
+          location: 'typed-org',
+          applicationName: '',
+          subscriptionId: undefined,
+          buildDefinitionId: undefined,
+        });
+        expect(adminService.discoverDevOpsProjects).not.toHaveBeenCalled();
+      });
+
+      it('loads projects when Load Projects is clicked', () => {
+        fixture.componentRef.setInput('organization', 'typed-org');
+        fixture.detectChanges();
+        typeOrganization('typed-org');
+
+        click(buttonByText('Load Projects'));
+
+        expect(adminService.discoverDevOpsProjects).toHaveBeenCalledWith({
+          organization: 'typed-org',
+          credential,
+          headers: undefined,
+        });
+      });
+
+      it('loads projects when Enter is pressed in the organization input', () => {
+        fixture.componentRef.setInput('organization', 'typed-org');
+        fixture.detectChanges();
+        typeOrganization('typed-org');
+
+        pressEnterInOrganization();
+
+        expect(adminService.discoverDevOpsProjects).toHaveBeenCalledWith({
+          organization: 'typed-org',
+          credential,
+          headers: undefined,
+        });
+      });
+
+      it('cancels an in-flight project request when the organization is edited', () => {
+        const projects$ = new Subject<string[]>();
+        adminService.discoverDevOpsProjects.mockReturnValue(projects$);
+
+        click(orgChip('my-org'));
+        expect(component.loadingDevOpsProjects()).toBe(true);
+        expect(projects$.observed).toBe(true);
+
+        typeOrganization('x');
+        expect(component.loadingDevOpsProjects()).toBe(false);
+        expect(projects$.observed).toBe(false);
+      });
+
+      it('loads projects only when the Load Projects button is enabled (auth and organization present)', () => {
+        fixture.componentRef.setInput('organization', 'typed-org');
+        fixture.detectChanges();
+
+        expect(buttonByText('Load Projects').disabled).toBe(false);
+      });
+    });
+
+    describe('known organization chips', () => {
+      beforeEach(() => {
+        setAgentType(AgentCheckType.DevOpsDeployment);
+      });
+
+      it('emits the organization, clears stale child fields, and auto-loads projects when authorized', () => {
+        setCredential();
+        const fieldsSelected = captureFieldsSelected();
+
+        click(orgChip('my-org'));
+
+        expect(fieldsSelected).toHaveBeenCalledWith({
+          location: 'my-org',
+          applicationName: '',
+          subscriptionId: undefined,
+          buildDefinitionId: undefined,
+        });
+        expect(adminService.discoverDevOpsProjects).toHaveBeenCalledWith(devOpsProjectsRequest);
+        expect(query<HTMLSelectElement>('#discovery-devops-project').options.length).toBe(3);
+      });
+
+      it('emits the organization but does not load projects when there is no auth', () => {
+        const fieldsSelected = captureFieldsSelected();
+
+        click(orgChip('my-org'));
+
+        expect(fieldsSelected).toHaveBeenCalledWith({
+          location: 'my-org',
+          applicationName: '',
+          subscriptionId: undefined,
+          buildDefinitionId: undefined,
+        });
+        expect(adminService.discoverDevOpsProjects).not.toHaveBeenCalled();
+      });
+
+      it('marks the selected organization chip as active', () => {
+        setCredential();
+        click(orgChip('my-org'));
+        fixture.componentRef.setInput('organization', 'my-org');
+        fixture.detectChanges();
+
+        expect(orgChip('my-org').classList).toContain('btn-primary');
+        expect(orgChip('other-org').classList).toContain('btn-outline-secondary');
+      });
     });
 
     describe('DevOpsDeployment cascade', () => {
@@ -390,25 +541,13 @@ describe('AgentDiscoveryComponent', () => {
         setCredential();
       });
 
-      it('loads organizations, projects, and deployments and emits each selection', () => {
+      it('loads projects from a chip, then auto-loads environments and build pipelines and emits selections', () => {
         const fieldsSelected = captureFieldsSelected();
 
-        click(buttonByText('Load Organizations'));
-        choose('#discovery-devops-org', 'my-org');
-        expect(fieldsSelected).toHaveBeenCalledWith({
-          location: 'my-org',
-          applicationName: '',
-          subscriptionId: undefined,
-          buildDefinitionId: undefined,
-        });
-        expect(adminService.discoverDevOpsProjects).toHaveBeenCalledWith({
-          organization: 'my-org',
-          credential,
-          headers: undefined,
-        });
-
+        click(orgChip('my-org'));
         choose('#discovery-devops-project', 'my-project');
-        expect(fieldsSelected).toHaveBeenLastCalledWith({
+
+        expect(fieldsSelected).toHaveBeenCalledWith({
           applicationName: 'my-project',
           subscriptionId: undefined,
           buildDefinitionId: undefined,
@@ -420,6 +559,73 @@ describe('AgentDiscoveryComponent', () => {
           headers: undefined,
         });
         expect(query<HTMLSelectElement>('#discovery-devops-env').options.length).toBe(2);
+
+        choose('#discovery-devops-env', '42');
+        expect(fieldsSelected).toHaveBeenLastCalledWith({ subscriptionId: '42' });
+
+        choose('#discovery-devops-build', '7');
+        expect(fieldsSelected).toHaveBeenLastCalledWith({ buildDefinitionId: 7 });
+      });
+
+      it('loads projects from a typed organization via Load Projects, then cascades', () => {
+        fixture.componentRef.setInput('organization', 'typed-org');
+        fixture.detectChanges();
+        typeOrganization('typed-org');
+
+        click(buttonByText('Load Projects'));
+        choose('#discovery-devops-project', 'my-project');
+
+        expect(adminService.discoverDevOpsDeployments).toHaveBeenCalledWith({
+          organization: 'typed-org',
+          project: 'my-project',
+          credential,
+          headers: undefined,
+        });
+        expect(query<HTMLSelectElement>('#discovery-devops-env').options.length).toBe(2);
+      });
+
+      it('clears projects and pipelines but keeps organization suggestions when the credential changes', () => {
+        click(orgChip('my-org'));
+        choose('#discovery-devops-project', 'my-project');
+        expect(component.devOpsDeploymentsLoaded()).toBe(true);
+
+        fixture.componentRef.setInput('credential', { ...credential, id: 'cred-2' } as CredentialOverview);
+        fixture.detectChanges();
+
+        expect(component.devOpsProjects()).toEqual([]);
+        expect(component.devOpsProjectsLoaded()).toBe(false);
+        expect(component.devOpsDeploymentsLoaded()).toBe(false);
+        expect(component.devOpsEnvironments()).toEqual([]);
+        expect(component.devOpsBuildDefinitions()).toEqual([]);
+        expect(component.devOpsOrgs()).toEqual(['my-org', 'other-org']);
+      });
+
+      it('clears projects and pipelines but keeps organization suggestions when the headers change', () => {
+        click(orgChip('my-org'));
+        choose('#discovery-devops-project', 'my-project');
+        expect(component.devOpsDeploymentsLoaded()).toBe(true);
+
+        fixture.componentRef.setInput('headers', { Authorization: 'Bearer new' });
+        fixture.detectChanges();
+
+        expect(component.devOpsProjects()).toEqual([]);
+        expect(component.devOpsDeploymentsLoaded()).toBe(false);
+        expect(component.devOpsOrgs()).toEqual(['my-org', 'other-org']);
+      });
+
+      it('clears pipelines but keeps organizations and projects when the project input is edited manually', () => {
+        click(orgChip('my-org'));
+        choose('#discovery-devops-project', 'my-project');
+        expect(component.devOpsDeploymentsLoaded()).toBe(true);
+
+        fixture.componentRef.setInput('project', 'typed-project');
+        fixture.detectChanges();
+
+        expect(component.devOpsDeploymentsLoaded()).toBe(false);
+        expect(component.devOpsEnvironments()).toEqual([]);
+        expect(component.devOpsBuildDefinitions()).toEqual([]);
+        expect(component.devOpsOrgs()).toEqual(['my-org', 'other-org']);
+        expect(component.devOpsProjects()).toEqual(['my-project', 'other-project']);
       });
     });
 
@@ -429,12 +635,17 @@ describe('AgentDiscoveryComponent', () => {
         setCredential();
       });
 
-      it('loads organizations, projects, and releases, then emits pipeline and stage selections', () => {
+      it('loads projects from a chip, then auto-loads release pipelines and emits release and stage selections', () => {
         const fieldsSelected = captureFieldsSelected();
 
-        click(buttonByText('Load Organizations'));
-        choose('#discovery-devops-org', 'my-org');
+        click(orgChip('my-org'));
         choose('#discovery-devops-project', 'my-project');
+
+        expect(fieldsSelected).toHaveBeenCalledWith({
+          applicationName: 'my-project',
+          subscriptionId: undefined,
+          stageName: undefined,
+        });
         expect(adminService.discoverDevOpsReleases).toHaveBeenCalledWith({
           organization: 'my-org',
           project: 'my-project',
@@ -445,63 +656,30 @@ describe('AgentDiscoveryComponent', () => {
         choose('#discovery-devops-release', '5');
         expect(fieldsSelected).toHaveBeenLastCalledWith({ subscriptionId: '5', stageName: undefined });
 
-        choose('#discovery-devops-stage', 'Dev');
-        expect(fieldsSelected).toHaveBeenLastCalledWith({ stageName: 'Dev' });
+        choose('#discovery-devops-stage', 'Prod');
+        expect(fieldsSelected).toHaveBeenLastCalledWith({ stageName: 'Prod' });
       });
-    });
 
-    it('emits the organization without loading projects when no auth is present', () => {
-      setAgentType(AgentCheckType.DevOpsDeployment);
-      click(buttonByText('Load Organizations'));
-      const fieldsSelected = captureFieldsSelected();
+      it('clears projects and pipelines but keeps organization suggestions when the credential changes', () => {
+        click(orgChip('my-org'));
+        choose('#discovery-devops-project', 'my-project');
+        expect(component.devOpsReleasesLoaded()).toBe(true);
 
-      choose('#discovery-devops-org', 'my-org');
+        fixture.componentRef.setInput('credential', { ...credential, id: 'cred-2' } as CredentialOverview);
+        fixture.detectChanges();
 
-      expect(fieldsSelected).toHaveBeenCalledWith({
-        location: 'my-org',
-        applicationName: '',
-        subscriptionId: undefined,
-        buildDefinitionId: undefined,
+        expect(component.devOpsProjects()).toEqual([]);
+        expect(component.devOpsReleasesLoaded()).toBe(false);
+        expect(component.devOpsReleaseDefinitions()).toEqual([]);
+        expect(component.devOpsOrgs()).toEqual(['my-org', 'other-org']);
       });
-      expect(adminService.discoverDevOpsProjects).not.toHaveBeenCalled();
-    });
-
-    it('loads projects for a manually entered organization when Load Projects is clicked', () => {
-      setAgentType(AgentCheckType.DevOpsDeployment);
-      fixture.componentRef.setInput('organization', 'manual-org');
-      fixture.detectChanges();
-
-      click(buttonByText('Load Projects'));
-
-      expect(adminService.discoverDevOpsProjects).toHaveBeenCalledWith({
-        organization: 'manual-org',
-        credential: undefined,
-        headers: undefined,
-      });
-    });
-
-    it('cancels an in-flight project request when the Organization dropdown is cleared', () => {
-      setAgentType(AgentCheckType.DevOpsDeployment);
-      setCredential();
-      const projects$ = new Subject<string[]>();
-      adminService.discoverDevOpsProjects.mockReturnValue(projects$);
-
-      click(buttonByText('Load Organizations'));
-      choose('#discovery-devops-org', 'my-org');
-      expect(component.loadingDevOpsProjects()).toBe(true);
-      expect(projects$.observed).toBe(true);
-
-      choose('#discovery-devops-org', '');
-      expect(component.loadingDevOpsProjects()).toBe(false);
-      expect(projects$.observed).toBe(false);
     });
 
     it('clears projects and pipelines but keeps organizations when the organization input is edited manually', () => {
       setAgentType(AgentCheckType.DevOpsDeployment);
       setCredential();
 
-      click(buttonByText('Load Organizations'));
-      choose('#discovery-devops-org', 'my-org');
+      click(orgChip('my-org'));
       choose('#discovery-devops-project', 'my-project');
       expect(component.devOpsDeploymentsLoaded()).toBe(true);
 
@@ -512,25 +690,6 @@ describe('AgentDiscoveryComponent', () => {
       expect(component.devOpsProjectsLoaded()).toBe(false);
       expect(component.devOpsDeploymentsLoaded()).toBe(false);
       expect(component.devOpsOrgs()).toEqual(['my-org', 'other-org']);
-    });
-
-    it('clears pipelines but keeps organizations and projects when the project input is edited manually', () => {
-      setAgentType(AgentCheckType.DevOpsDeployment);
-      setCredential();
-
-      click(buttonByText('Load Organizations'));
-      choose('#discovery-devops-org', 'my-org');
-      choose('#discovery-devops-project', 'my-project');
-      expect(component.devOpsDeploymentsLoaded()).toBe(true);
-
-      fixture.componentRef.setInput('project', 'typed-project');
-      fixture.detectChanges();
-
-      expect(component.devOpsDeploymentsLoaded()).toBe(false);
-      expect(component.devOpsEnvironments()).toEqual([]);
-      expect(component.devOpsBuildDefinitions()).toEqual([]);
-      expect(component.devOpsOrgs()).toEqual(['my-org', 'other-org']);
-      expect(component.devOpsProjects()).toEqual(['my-project', 'other-project']);
     });
   });
 

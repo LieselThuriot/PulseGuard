@@ -189,11 +189,6 @@ export interface AzureWebAppOption {
   subscriptionId: string;
 }
 
-export interface DevOpsOrganizationDiscoveryRequest {
-  credential?: CredentialOverview;
-  headers?: Record<string, string>;
-}
-
 export interface DevOpsProjectsDiscoveryRequest {
   organization: string;
   credential?: CredentialOverview;

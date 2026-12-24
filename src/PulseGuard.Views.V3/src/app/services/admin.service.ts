@@ -7,7 +7,7 @@ import {
   OAuth2CredentialForm, BasicCredentialForm, ApiKeyCredentialForm,
   AdminApiKeyEntry, ApiKeyCreationRequest, ApiKeyCreatedResponse,
   AzureSubscriptionOption, LogAnalyticsWorkspaceOption, AzureWebAppOption,
-  DevOpsOrganizationDiscoveryRequest, DevOpsProjectsDiscoveryRequest,
+  DevOpsProjectsDiscoveryRequest,
   DevOpsDiscoveryRequest, DevOpsDeploymentDiscoveryResult, DevOpsReleaseDiscoveryResult,
 } from '../models/admin.model';
 
@@ -203,11 +203,8 @@ export class AdminService {
     );
   }
 
-  discoverDevOpsOrganizations(request: DevOpsOrganizationDiscoveryRequest): Observable<string[]> {
-    return this.http.post<string[]>(
-      'api/1.0/admin/discovery/devops/organizations',
-      request,
-    );
+  getDevOpsOrganizations(): Observable<string[]> {
+    return this.http.get<string[]>('api/1.0/admin/discovery/devops/organizations');
   }
 
   discoverDevOpsProjects(request: DevOpsProjectsDiscoveryRequest): Observable<string[]> {

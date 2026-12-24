@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.Options;
 using PulseGuard.Agents;
 using PulseGuard.Entities;
+using PulseGuard.Models;
 using PulseGuard.Models.Admin;
 using PulseGuard.Services;
 using TableStorage.Linq;
@@ -82,24 +84,17 @@ internal static class AdminDiscoveryRoutes
 
         var devops = builder.MapGroup("devops");
 
-        devops.MapPost("organizations", static async Task<Results<Ok<IReadOnlyList<string>>, BadRequest<string>>> (DevOpsOrganizationDiscoveryRequest request, PulseContext context, AdminDiscoveryService discoveryService, CancellationToken token) =>
+        devops.MapGet("organizations", static async Task<Ok<IReadOnlyList<string>>> (PulseContext context, IOptions<PulseOptions> pulseOptions, CancellationToken token) =>
         {
-            try
-            {
-                List<string> knownOrganizations = await context.AgentConfigurations
-                    .Where(x => x.Type == nameof(AgentCheckType.DevOpsDeployment) || x.Type == nameof(AgentCheckType.DevOpsRelease))
-                    .SelectFields(x => new { x.Location })
-                    .Select(x => x.Location)
-                    .Distinct()
-                    .ToListAsync(token);
+            List<string> knownOrganizations = await context.AgentConfigurations
+                .Where(x => x.Type == nameof(AgentCheckType.DevOpsDeployment) || x.Type == nameof(AgentCheckType.DevOpsRelease))
+                .SelectFields(x => new { x.Location })
+                .Select(x => x.Location)
+                .Distinct()
+                .ToListAsync(token);
 
-                IReadOnlyList<string> organizations = await discoveryService.GetDevOpsOrganizationsAsync(request, knownOrganizations, token);
-                return TypedResults.Ok(organizations);
-            }
-            catch (ArgumentException ex)
-            {
-                return TypedResults.BadRequest(ex.Message);
-            }
+            IReadOnlyList<string> organizations = AdminDiscoveryService.MergeDevOpsOrganizations(knownOrganizations, pulseOptions.Value.DevOpsOrganizations);
+            return TypedResults.Ok(organizations);
         });
 
         devops.MapPost("projects", static async Task<Results<Ok<IReadOnlyList<string>>, BadRequest<string>, JsonHttpResult<string>>> (DevOpsProjectsDiscoveryRequest request, AdminDiscoveryService discoveryService, CancellationToken token) =>

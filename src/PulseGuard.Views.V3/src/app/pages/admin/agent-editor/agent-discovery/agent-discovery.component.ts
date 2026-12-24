@@ -102,10 +102,8 @@ export class AgentDiscoveryComponent {
   });
 
   // Azure DevOps state
-  readonly loadingDevOpsOrgs = signal(false);
   readonly devOpsOrgs = signal<string[]>([]);
   readonly devOpsOrgsLoaded = signal(false);
-  readonly selectedDevOpsOrg = signal('');
 
   readonly loadingDevOpsProjects = signal(false);
   readonly devOpsProjects = signal<string[]>([]);
@@ -172,11 +170,34 @@ export class AgentDiscoveryComponent {
       this.resetTransientState();
     });
 
+    effect((onCleanup) => {
+      if (!this.isDevOpsType()) {
+        return;
+      }
+      if (untracked(() => this.devOpsOrgsLoaded())) {
+        return;
+      }
+      this.cancelSlot('devops-orgs');
+      const sub = this.adminService.getDevOpsOrganizations().subscribe({
+        next: (orgs) => {
+          this.devOpsOrgs.set(orgs ?? []);
+          this.devOpsOrgsLoaded.set(true);
+          this.activeSubs.delete('devops-orgs');
+        },
+        error: () => {
+          this.activeSubs.delete('devops-orgs');
+        },
+      });
+      this.trackSlot('devops-orgs', sub);
+      onCleanup(() => this.cancelSlot('devops-orgs'));
+    });
+
     effect(() => {
       this.credential();
       this.headers();
       if (untracked(() => this.isDevOpsType())) {
-        this.resetDevOpsState();
+        this.resetDevOpsProjectsAndPipelines();
+        this.errorMessage.set(null);
       }
     });
 
@@ -189,13 +210,8 @@ export class AgentDiscoveryComponent {
       if (!untracked(() => this.isDevOpsType())) {
         return;
       }
-      const selected = untracked(() => this.selectedDevOpsOrg());
-      if (!org || org !== selected) {
-        const knownOrgs = untracked(() => this.devOpsOrgs());
-        this.selectedDevOpsOrg.set(org && knownOrgs.includes(org) ? org : '');
-        this.resetDevOpsProjectsAndPipelines();
-        this.errorMessage.set(null);
-      }
+      this.resetDevOpsProjectsAndPipelines();
+      this.errorMessage.set(null);
     });
 
     effect(() => {
@@ -358,74 +374,36 @@ export class AgentDiscoveryComponent {
     return `${app.resourceGroup}::${app.name}`;
   }
 
-  loadDevOpsOrganizations(): void {
-    this.errorMessage.set(null);
-    this.loadingDevOpsOrgs.set(true);
-    this.cancelSlot('devops-orgs');
-
-    const sub = this.adminService
-      .discoverDevOpsOrganizations({
-        credential: this.credential(),
-        headers: this.headers(),
-      })
-      .subscribe({
-        next: (orgs) => {
-          const list = orgs ?? [];
-          this.devOpsOrgs.set(list);
-          this.devOpsOrgsLoaded.set(true);
-          const currentOrg = this.selectedDevOpsOrg() || this.trimmedOrg();
-          this.selectedDevOpsOrg.set(currentOrg && list.includes(currentOrg) ? currentOrg : '');
-          this.loadingDevOpsOrgs.set(false);
-          this.activeSubs.delete('devops-orgs');
-        },
-        error: (err: unknown) => {
-          this.loadingDevOpsOrgs.set(false);
-          this.activeSubs.delete('devops-orgs');
-          this.errorMessage.set(
-            this.extractErrorMessage(err, 'Failed to load Azure DevOps organizations.'),
-          );
-        },
-      });
-    this.trackSlot('devops-orgs', sub);
-  }
-
-  onDevOpsOrgSelected(event: Event): void {
-    const org = this.readSelectValue(event);
-    this.selectedDevOpsOrg.set(org);
+  onDevOpsOrgInput(event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.lastDevOpsOrg = value.trim();
     this.errorMessage.set(null);
     this.resetDevOpsProjectsAndPipelines();
+    this.emitDevOpsOrgSelection(value);
+  }
 
-    if (!org) {
+  selectKnownDevOpsOrg(org: string): void {
+    const trimmed = org.trim();
+    if (!trimmed) {
       return;
     }
-
-    if (this.agentType() === AgentCheckType.DevOpsDeployment) {
-      this.fieldsSelected.emit({
-        location: org,
-        applicationName: '',
-        subscriptionId: undefined,
-        buildDefinitionId: undefined,
-      });
-    } else if (this.agentType() === AgentCheckType.DevOpsRelease) {
-      this.fieldsSelected.emit({
-        location: org,
-        applicationName: '',
-        subscriptionId: undefined,
-        stageName: undefined,
-      });
-    }
+    this.lastDevOpsOrg = trimmed;
+    this.errorMessage.set(null);
+    this.resetDevOpsProjectsAndPipelines();
+    this.emitDevOpsOrgSelection(trimmed);
 
     if (this.hasDevOpsAuth()) {
-      this.loadDevOpsProjects(org);
+      this.loadDevOpsProjects(trimmed);
     }
   }
 
   loadDevOpsProjects(organizationOverride?: string): void {
     const org = (organizationOverride ?? this.trimmedOrg()).trim();
-    if (!org) {
+    if (!org || !this.hasDevOpsAuth()) {
       return;
     }
 
+    this.lastDevOpsOrg = org;
     this.errorMessage.set(null);
     this.loadingDevOpsProjects.set(true);
     this.devOpsProjects.set([]);
@@ -475,7 +453,7 @@ export class AgentDiscoveryComponent {
       return;
     }
 
-    const org = this.selectedDevOpsOrg() || this.trimmedOrg();
+    const org = this.trimmedOrg() || this.lastDevOpsOrg;
     if (this.agentType() === AgentCheckType.DevOpsDeployment) {
       this.fieldsSelected.emit({
         applicationName: project,
@@ -686,8 +664,29 @@ export class AgentDiscoveryComponent {
     this.trackSlot('webapps', sub);
   }
 
+  private emitDevOpsOrgSelection(org: string): void {
+    if (this.agentType() === AgentCheckType.DevOpsDeployment) {
+      this.fieldsSelected.emit({
+        location: org,
+        applicationName: '',
+        subscriptionId: undefined,
+        buildDefinitionId: undefined,
+      });
+    } else if (this.agentType() === AgentCheckType.DevOpsRelease) {
+      this.fieldsSelected.emit({
+        location: org,
+        applicationName: '',
+        subscriptionId: undefined,
+        stageName: undefined,
+      });
+    }
+  }
+
   private resetTransientState(): void {
-    this.cancelAllRequests();
+    this.cancelSlot('subscriptions');
+    this.cancelSlot('workspaces');
+    this.cancelSlot('apps');
+    this.cancelSlot('webapps');
     this.errorMessage.set(null);
 
     this.loadingSubscriptions.set(false);
@@ -709,17 +708,7 @@ export class AgentDiscoveryComponent {
     this.selectedResourceGroup.set('');
     this.selectedWebAppKey.set('');
 
-    this.resetDevOpsState();
-  }
-
-  private resetDevOpsState(): void {
-    this.cancelSlot('devops-orgs');
-    this.loadingDevOpsOrgs.set(false);
-    this.devOpsOrgs.set([]);
-    this.devOpsOrgsLoaded.set(false);
-    this.selectedDevOpsOrg.set('');
     this.resetDevOpsProjectsAndPipelines();
-    this.errorMessage.set(null);
   }
 
   private resetDevOpsProjectsAndPipelines(): void {

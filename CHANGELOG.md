@@ -27,7 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Zstandard (`zstd`) response compression, preferred over Brotli and Gzip for clients that support it.
 - `MemoryCache` metrics (`Microsoft.Extensions.Caching.Memory.MemoryCache` meter: requests with hit/miss, evictions, entries) in the OpenTelemetry export.
 - Collapsible sample-response preview in the Pulse Check admin editor, covering all check types (`HealthApi`, `HealthCheck`, `StatusApi`, `StatusCode`, `Json`, `Contains`). It has Healthy/Failing toggles, copy-to-clipboard, and live `Comparison Value` previews for `Json` and `Contains`.
-- Admin discovery endpoints (`api/1.0/admin/discovery/azure/*` and `api/1.0/admin/discovery/devops/*`) and a **Discover / Manual** picker in the Agent Check admin editor. The picker browses Azure subscriptions, Log Analytics workspaces, Workspace `AppRoleName`s, Azure Web Apps, and Azure DevOps organizations, projects, environments, build definitions, release definitions and stages.
+- Admin discovery endpoints (`api/1.0/admin/discovery/azure/*` and `api/1.0/admin/discovery/devops/*`) and a **Discover / Manual** picker in the Agent Check admin editor. The picker browses Azure subscriptions, Log Analytics workspaces, Workspace `AppRoleName`s, Azure Web Apps, and Azure DevOps organizations (from existing configs and optional `pulse:DevOpsOrganizations`), projects, environments, build definitions, release definitions and stages.
 
 ### Changed
 

@@ -10,8 +10,6 @@ public sealed record AzureWebAppOption(string Name, string ResourceGroup, string
 
 public sealed record DevOpsDiscoveryRequest(string Organization, string Project, CredentialOverview? Credential, Dictionary<string, string>? Headers);
 
-public sealed record DevOpsOrganizationDiscoveryRequest(CredentialOverview? Credential, Dictionary<string, string>? Headers);
-
 public sealed record DevOpsProjectsDiscoveryRequest(string Organization, CredentialOverview? Credential, Dictionary<string, string>? Headers);
 
 public sealed record DevOpsOption(int Id, string Name);
@@ -21,24 +19,6 @@ public sealed record DevOpsDeploymentDiscoveryResult(IReadOnlyList<DevOpsOption>
 public sealed record DevOpsReleaseDefinitionOption(int Id, string Name, IReadOnlyList<string> Stages);
 
 public sealed record DevOpsReleaseDiscoveryResult(IReadOnlyList<DevOpsReleaseDefinitionOption> ReleaseDefinitions);
-
-public sealed class DevOpsProfileResponse
-{
-    [JsonPropertyName("id")]
-    public string? Id { get; set; }
-}
-
-public sealed class DevOpsAccountListResponse
-{
-    [JsonPropertyName("value")]
-    public List<DevOpsAccountItem>? Value { get; set; }
-}
-
-public sealed class DevOpsAccountItem
-{
-    [JsonPropertyName("accountName")]
-    public string? AccountName { get; set; }
-}
 
 public sealed class DevOpsProjectListResponse
 {
