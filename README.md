@@ -1,190 +1,99 @@
-# PulseGuard
+<p align="center">
+  <img src="https://lieselthuriot.github.io/PulseGuard/pulseguard.svg" alt="PulseGuard" width="300" />
+</p>
 
-Lightweight health and telemetry pulse aggregation.
+<h1 align="center">PulseGuard</h1>
 
-## Concepts Overview
-
-PulseGuard collects two kinds of data:
-
-1. Pulse Checks (synthetic/endpoint health) – single HTTP GET requests executed per configured target.
-2. Agent Checks (resource / performance metrics) – queries against external telemetry stores for one or more applications.
-
-Each configuration instance is stored (table storage attributes visible in the code) and executed by hosted background services.
+<p align="center">
+  <strong>Lightweight, self-hosted health monitoring, resource telemetry, and deployment tracking.</strong><br />
+  Built with <strong>.NET 11</strong>, <strong>Angular 22</strong>, and <strong>Azure Storage</strong> — no SQL database required.
+</p>
 
 ---
-## Pulse Check Types
-`PulseConfiguration` fields of interest:
-- Group / Name: identity / partition.
-- Location: target URL (HTTP GET).
-- Type: one of the below enum values.
-- Timeout / DegrationTimeout: execution & optional degraded-state threshold (ms).
-- IgnoreSslErrors: opt-in to bypass certificate validation (flag placed on request options).
-- ComparisonValue: auxiliary value used by some check types (JSON / Contains).
-- Headers: semicolon separated custom headers (Key:Value;Key:Value).
 
-Result model: `PulseReport(State, Message, Error)` where State ∈ Healthy | Unhealthy | TimedOut.
+## Key Features
 
-### 1. HealthApi
-Expected response body: JSON matching `HealthApiResponse`:
-```
-{
-  "state": "Healthy | Degraded | Unhealthy | TimedOut | ...",
-  "message": "optional",
-  "dependencies": [ { "name": "...", "state": "..." }, ... ]
-}
-```
-Processing:
-- Body deserialized; extra properties stripped by re-serialization.
-- If state == Healthy the raw payload is discarded (saves storage) and report marked Healthy.
-- Any deserialization issue -> Fail with original (capped) body.
-
-### 2. StatusCode
-Success condition: HTTP status 2xx.
-Failure: non-success status. Body (if readable) captured into `Error` for diagnostics.
-
-### 3. Json
-Use when you want the target endpoint JSON to contain (as a structural subset) a specific JSON fragment.
-- `ComparisonValue` must be valid JSON (subset template).
-- Entire response body must be JSON.
-- Implementation builds JObjects, computes set intersection and compares.
-Fail reasons: empty body, invalid JSON, or subset mismatch.
-
-### 4. Contains
-Plain substring presence check on the response body (case-sensitive `string.Contains`).
-- `ComparisonValue` is the required substring.
-Fail reasons: empty body or substring not found.
-
-### 5. HealthCheck
-Simplified textual health probe.
-- Expects the body to be exactly a `PulseStates` token (e.g. "Healthy", "Unhealthy", etc.).
-- If value parses and is Healthy -> success (body dropped). Otherwise failure with derived message.
-Fail reasons: null body or unknown token.
-
-### 6. StatusApi
-Expected response body: JSON matching `StatusApiResponse`:
-```
-{
-  "status": "Healthy | ...",
-  "details": { /* optional */ },
-  "entries": { /* optional */ }
-}
-```
-Processing identical pattern to HealthApi: deserialize, strip extras, evaluate root `status`.
-Fail reasons: null body, deserialization error.
-
-### Failure & Timeout Semantics
-- Core execution: a single GET request using shared `HttpClient`.
-- Timeout & degraded logic (if implemented in hosting layer) will convert to `TimedOut` via `PulseReport.TimedOut`.
-- Healthy responses intentionally omit large payload storage for efficiency.
+- **Synthetic Pulse Checks**: Monitor HTTP endpoints with 6 check types (`HealthApi`, `StatusApi`, `HealthCheck`, `StatusCode`, `Json`, `Contains`), configurable timeouts, degraded thresholds, custom headers, and optional SSL bypass.
+- **Azure & DevOps Agent Checks**: Pull CPU, memory, and I/O metrics from Application Insights or Log Analytics Workspaces, and track deployment history across Azure Web Apps and Azure DevOps pipelines & releases.
+- **Real-Time Dashboard**: Angular 22 SPA with live SSE streaming, overview incident filtering, D3 response & metrics charts, URL-synced history heatmaps, forecasting, and selectable themes.
+- **Guided Admin UI**: Manage pulses, agents, webhooks, credentials, users, and API keys — featuring live sample-response previews for pulse checks and a guided **Discover** picker for Azure & DevOps resources.
+- **Webhooks & Alert Thresholds**: Notify external systems on every event, state changes, or consecutive failure threshold breaches.
+- **Cloud-Native Scale-Out**: Run multiple instances backed by shared Azure Storage queues, passwordless Azure Managed Identity, and shared ASP.NET Core Data Protection keys.
+- **OpenTelemetry Built-In**: Export traces, metrics (including a dedicated `PulseGuard` meter), and logs via OTLP or Azure Monitor.
 
 ---
-## Agent Check Types
-`PulseAgentConfiguration` fields:
-- Sqid: grouping key.
-- Type: one of the AgentCheckType values (string persisted, enum used at runtime).
-- Location: endpoint / workspace specific URI or identifier (see per type).
-- ApplicationName: logical application (used for correlation & query filtering).
-- Headers: optional custom headers (POST queries / data-plane auth if needed).
 
-Result model: `PulseAgentReport(Options, CpuPercentage, Memory, InputOutput)` – null metric values indicate unavailable / failed extraction.
+## Quick Start
 
-### 1. ApplicationInsights
-Purpose: Pull recent (last 10 minutes) CPU, Memory %, IO metrics via the Application Insights Logs API.
-Mechanics:
-- Issues a POST with a Kusto query against `performanceCounters` selecting the latest minute sample.
-- CPU: `% Processor Time Normalized`.
-- Memory: calculated as `Private Bytes / Available Bytes * 100`.
-- IO: `IO Data Bytes/sec`.
-- LargerThanZero helper nulls non-positive results.
-Failure Modes:
-- Null / unreadable response.
-- JSON deserialization issues (response must map to `ApplicationInsightsQueryResponse`).
-- Empty tables / rows.
-On failure returns `PulseAgentReport.Fail` (all metrics null) per configuration.
+### Prerequisites
 
-Configuration Notes:
-- `Location` must be the Application Insights query endpoint (e.g. `https://api.applicationinsights.io/v1/apps/{appId}/query`).
-- Provide required API key header (e.g. `x-api-key:{key}`) in `Headers` or use an injected auth handler.
+- [.NET 11 SDK](https://dotnet.microsoft.com/)
+- [Node.js](https://nodejs.org/) `22.22.3+`, `24.15+`, or `26+` and `npm 12.2+` (for the Angular UI)
+- [Azurite](https://learn.microsoft.com/azure/storage/common/storage-use-azurite) (or an Azure Storage account)
 
-### 2. LogAnalyticsWorkspace
-Purpose: Query a Log Analytics workspace for multiple applications at once.
-Mechanics:
-- Builds a dynamic Kusto query over `AppPerformanceCounters` for all configured `ApplicationName` values.
-- Workspace Id taken from first configuration's `Location`.
-- Uses the app's Azure credential and `LogsQueryClient`.
-- Produces a row per application with CPU, Memory %, IO (same calculations as above) and maps back to the correct configuration by `AppRoleName`.
-Failure Modes:
-- Exception during auth/query (logged as warning).
-- No tables / rows returned.
-Returns a collection of `PulseAgentReport` or `Fail` list when unsuccessful.
+### Run Locally
 
-Configuration Notes:
-- `Location` must be the Workspace Id (GUID string).
-- Ensure the executing environment identity has `Log Analytics Reader` on the workspace.
+1. **Start Azurite** (Table, Blob, and Queue storage):
+   ```bash
+   npx azurite
+   ```
 
-### 3. WebAppDeployment
-Purpose: Monitor Azure Web App deployment history and status.
-Mechanics:
-- Queries Azure App Service deployment records via ARM API using `ArmClient`.
-- Retrieves deployments within a 2-hour rolling window.
-- Extracts deployment metadata: author, status (NotDeployed / InProgress / Succeeded / PartiallySucceeded / Failed), start/end times.
-- Attempts to enrich deployment data with commit ID, build number, and deployment type from deployment message JSON.
-- Returns `DeploymentAgentReport` per deployment containing timestamp, status, and optional enrichments.
-Failure Modes:
-- Web App resource not found (logged as error).
-- Missing or incomplete deployment data (skipped).
-- Deserialization failures on deployment message (logged as warning, enrichments omitted).
+2. **Build the Angular frontend** (`src/PulseGuard.Views.V3`):
+   ```bash
+   cd src/PulseGuard.Views.V3
+   npm install
+   npm run build
+   ```
+   *(For frontend development with live rebuilds, use `npm run watch` or `npm start`.)*
 
-Configuration Notes:
-- `SubscriptionId` must contain the Azure subscription ID.
-- `Location` must be the resource group name.
-- `ApplicationName` must be the Web App name.
-- Ensure the executing environment identity has `Reader` role on the Web App resource. See "Azure credential" below.
+3. **Run PulseGuard**:
+   ```bash
+   dotnet run --project src/PulseGuard
+   ```
 
-### 4. DevOpsDeployment
-Purpose: Monitor Azure DevOps environment deployment records.
-Mechanics:
-- Queries Azure DevOps Distributed Task API for environment deployment records within a 2-hour rolling window.
-- Filters by `BuildDefinitionId` to track specific pipeline deployments.
-- Enriches deployment data by calling the Builds API to retrieve author, commit ID, and build number.
-- Returns `DeploymentAgentReport` per deployment with result status, timestamps, and metadata.
-Failure Modes:
-- API call failures (non-success status codes logged as errors).
-- Missing deployment or build data (skipped or partial data returned).
-- Deserialization failures (logged as errors).
-
-Configuration Notes:
-- `Location` must be the Azure DevOps project name.
-- `ApplicationName` must be the team name.
-- `SubscriptionId` must be the environment ID (numeric).
-- `BuildDefinitionId` must be set to filter deployments by pipeline.
-- Provide Personal Access Token (PAT) with `Read` access to Environments, Deployments, and Builds in `Headers` (e.g., `Authorization:Basic <base64-encoded-PAT>`).
+`appsettings.Development.json` is preconfigured with `UseDevelopmentStorage=true` and `pulse:createStorageIfNotExists: true`, so tables, blobs, and queues are created automatically on first run. OpenAPI and Scalar docs are also enabled in Development.
 
 ---
-## Webhooks
-Webhooks allow external systems to be notified when pulse events occur.
 
-`Webhook` entity fields:
-- Id: unique identifier.
-- Secret: authentication token for the webhook endpoint.
-- Group / Name: filters which pulses trigger this webhook.
-- Location: target URL to POST notifications.
-- Enabled: activation flag.
-- Type: one of `WebhookType` values (All / StateChange / ThresholdBreach).
+## Monitoring Capabilities
 
-### Webhook Types
-1. **All**: Triggered for any webhook type.
-2. **StateChange**: Triggered only when pulse state transitions (Healthy ↔ Unhealthy).
-3. **ThresholdBreach**: Triggered when consecutive failures reach the configured `AlertThreshold`.
+### Pulse Checks
 
-### Alert Threshold
-The `AlertThreshold` (configured in `PulseOptions`) defines the number of consecutive unhealthy pulse results that trigger a critical alert and webhook notification for `ThresholdBreach` webhooks.
-- When a pulse fails, its failure counter (`PulseCounter.Value`) increments.
-- When `Value` equals `AlertThreshold`, a critical log event is emitted and webhooks of type `ThresholdBreach` are invoked.
-- The webhook payload includes the pulse configuration, failure count, and timestamp of the first failure in the sequence.
-- Use this to implement escalation policies or integrate with incident management systems.
+Pulse checks execute HTTP `GET` requests against your endpoints and report one of four states: `Healthy`, `Degraded`, `Unhealthy`, or `TimedOut`. Healthy payloads are discarded to keep storage lean.
 
-Configuration Example:
+| Type | How it evaluates the response |
+| --- | --- |
+| `HealthApi` | Parses JSON with `state` (`Healthy`, `Degraded`, `Unhealthy`, `TimedOut`), optional `message`, and optional `dependencies`. |
+| `StatusApi` | Parses JSON with root `status` and optional `details` / `entries` (standard ASP.NET Core health JSON shape). |
+| `HealthCheck` | Expects a plain-text state token (e.g. `Healthy`, `Degraded`, `Unhealthy`). |
+| `StatusCode` | Succeeds on any HTTP `2xx` status; captures the body on failure for diagnostics. |
+| `Json` | Structural subset match using `System.Text.Json` — passes when the response JSON contains the `ComparisonValue` JSON fragment. |
+| `Contains` | Case-sensitive substring check for `ComparisonValue` in the response body. |
+
+Custom headers can be supplied as `Name:Value;Another-Header:OtherValue` (no trailing semicolon). The Admin **Pulse Editor** includes a collapsible **Sample Response** preview panel with Healthy/Failing toggles and dynamic `ComparisonValue` previews for `Json` and `Contains`.
+
+### Agent Checks
+
+Agent checks query external telemetry and deployment platforms on a schedule:
+
+| Type | What it tracks | Auth / Permissions |
+| --- | --- | --- |
+| `ApplicationInsights` | CPU %, Memory %, and I/O over the last 10 minutes via the App Insights Logs API. | API key header (e.g. `x-api-key:<key>`) or configured credential. |
+| `LogAnalyticsWorkspace` | CPU %, Memory %, and I/O for multiple apps (`AppRoleName`) in one workspace query. | App's Azure credential with **Log Analytics Reader** on the workspace. |
+| `WebAppDeployment` | Azure App Service deployment history and status (2-hour rolling window) via ARM. | App's Azure credential with **Reader** on the Web App. |
+| `DevOpsDeployment` | Azure DevOps YAML pipeline environment deployments (2-hour window), enriched with build metadata. | PAT or credential with **Read** access to Environments, Deployments, and Builds. |
+| `DevOpsRelease` | Azure DevOps classic Release pipeline stage deployments (2-hour window). | PAT or credential with **Read** access to Releases. |
+
+The Admin **Agent Editor** includes a guided **Discover / Manual** picker to browse and select Azure Subscriptions, Log Analytics Workspaces, Workspace applications, Web Apps, and Azure DevOps Organizations, Projects, Environments, Build Definitions, Release Definitions, and Stages.
+
+### Webhooks & Alert Thresholds
+
+Webhooks POST notifications to external systems and can be filtered by `Group` / `Name` and `Type`:
+
+- **`All`**: Triggered for any webhook event.
+- **`StateChange`**: Triggered when a pulse transitions between states (e.g. `Healthy` ↔ `Unhealthy`).
+- **`ThresholdBreach`**: Triggered when consecutive failures reach `Pulse:AlertThreshold` (default: `5`), emitting a critical log and sending the failure count and first-failure timestamp.
+
 ```json
 {
   "Pulse": {
@@ -194,142 +103,96 @@ Configuration Example:
 ```
 
 ---
-## Running Multiple Instances
-All instances sharing the same storage account work together as one deployment, so **each environment needs its own storage account**:
-- At each interval, one instance claims the tick (a row in the `State` table) and queues one job per pulse check (and per agent group) on the `checkjobs` queue. That instance also runs the periodic cleanup.
-  - An instance whose clock runs ahead can leave a claim in the future, which pauses scheduling until that time is reached (a warning is logged). To recover, delete the `schedule` row from the `State` table.
-- **Every instance** executes jobs from that queue, up to `SimultaneousPulses` at a time, and stores the results itself.
-- Jobs that fail are not retried and are skipped for that interval. Jobs interrupted by a shutdown are handed to another instance.
-- Webhooks are sent by every instance from the shared `webhooks` queue.
-- Live updates (SSE) poll the `RecentPulses` table while clients are connected, so they can lag a few seconds behind.
 
-Options (`pulse` section): `QueuePollingSeconds`.
+## API & Authentication
 
----
-## Headers Format
-Both configuration types serialize headers as: `Name:Value;Another-Header:OtherValue` (no trailing semicolon). They are added with `TryAddWithoutValidation`.
+### Key Endpoints
 
----
-## Adding New Pulse Check Types
-1. Extend `PulseCheckType` enum & fast string helper.
-2. Implement a subclass of `PulseCheck` overriding `CreateReport`.
-3. Register it inside `PulseCheckFactory` switch.
-4. Handle any serialization context updates if new models are introduced.
+- `/health` — Liveness / health check for monitors and App Service health probes.
+- `/warmup` — Anonymous warmup probe for App Service (`WEBSITE_WARMUP_PATH`, `WEBSITE_SWAP_WARMUP_PING_PATH`); loads the Data Protection key ring and queries Table storage, returning `503` if either fails.
+- `health/query` — Aggregated health summary for a list of check IDs.
+- `health/query/details` — Per-check JSON state (`group`, `name`, `state`, and last elapsed time) for one or more check IDs.
+- `pulses/list` — Lists all configured check identifiers sorted by group and name.
+- **OpenAPI 3.2 / Scalar** — Available in `Development` (includes SSE event payload schemas).
 
-## Adding New Agent Check Types
-1. Extend `AgentCheckType` enum & fast string helper.
-2. Implement an `AgentCheck` subclass returning `IReadOnlyList<PulseAgentReport>`.
-3. Add case to `AgentCheckFactory`.
-4. Define configuration expectations (Location meaning, required headers / auth).
+### OpenID Connect (OIDC)
 
----
-## Error Handling Philosophy
-- Fail fast with clear diagnostic message.
-- Log deserialization and transport issues with category-specific event ids.
-- Avoid storing large healthy payloads to reduce storage cost.
+Configure `Authentication` in `appsettings.json` (or environment variables) to enable OIDC sign-in:
+
+```json
+{
+  "Authentication": {
+    "Authority": "https://your-idp.example.com/oidc/",
+    "Id": "your-client-id",
+    "Secret": "your-client-secret",
+    "Scopes": "",
+    "UserIdClaim": "sub"
+  }
+}
+```
+
+### API Keys
+
+Administrators with the `ApiKeys` role can create, list, and revoke API keys (optional expiry up to 365 days) from the Admin UI or `api/1.0/admin/api-keys`. Clients authenticate by sending the key in the `x-api-key` header. Keys are stored as SHA-256 hashes and validated keys are cached for one minute.
 
 ---
-## Security & Networking
-- Optional SSL ignore flag for scenarios with self-signed certs (use sparingly in production).
-- Agent checks authenticate to the telemetry they read (Application Insights, Log Analytics) with headers (API key) or the app's Azure credential.
 
-### Azure credential
-Storage (when PulseStore holds an account name), Data Protection, the WebAppDeployment agent and the LogAnalyticsWorkspace agent share one credential:
-- On App Service (WEBSITE_INSTANCE_ID set) without AZURE_CLIENT_SECRET: ManagedIdentityCredential, user-assigned when AZURE_CLIENT_ID is set, otherwise system-assigned.
-- Everywhere else: DefaultAzureCredential (environment variables, workload identity, managed identity, developer logins).
+## Production & Scaling
+
+### Storage & Azure Identity
+
+PulseGuard stores all state, history, and queues in Azure Storage:
+
+- **Passwordless (recommended)**: Set `PulseStore` (e.g. environment variable) to your **storage account name**. It takes precedence over `ConnectionStrings:PulseStore` and uses the app's Azure credential for Table, Blob, and Queue clients.
+- **Connection string**: Set `ConnectionStrings:PulseStore` to a storage connection string.
+- **Auto-creation**: Set `pulse:CreateStorageIfNotExists` to `true` if you want PulseGuard to create missing tables, blobs, and queues on startup (disabled by default outside Development).
+
+**Shared Azure Credential**: Storage (when `PulseStore` is an account name), Data Protection, `WebAppDeployment`, `LogAnalyticsWorkspace`, and Admin Discovery share one credential:
+- On **Azure App Service** (`WEBSITE_INSTANCE_ID` set) without `AZURE_CLIENT_SECRET`: `ManagedIdentityCredential` (user-assigned when `AZURE_CLIENT_ID` is set, otherwise system-assigned).
+- **Everywhere else**: `DefaultAzureCredential` (environment variables, workload identity, managed identity, developer logins).
+
+### Running Multiple Instances
+
+All instances sharing the same storage account cooperate as one deployment, so **each environment needs its own storage account**:
+
+- At each interval, one instance claims the tick in the `State` table and enqueues one job per pulse check (and agent group) onto the `checkjobs` queue. That instance also runs periodic cleanup.
+  - *Clock skew recovery*: An instance whose clock runs ahead can leave a claim in the future, pausing scheduling until that time is reached (logged as a warning). Delete the `schedule` row from the `State` table to recover immediately.
+- **Every instance** executes jobs from `checkjobs` up to `SimultaneousPulses` at a time and persists results directly. Interrupted jobs on shutdown are picked up by another instance; failed jobs are not retried until the next interval.
+- **Webhooks** are processed by every instance from the shared `webhooks` queue.
+- **Live updates (SSE)** poll the `RecentPulses` table while clients are connected, working across instances with a few seconds of lag.
+- **Shared sign-in cookies**: Set `DataProtection:BlobUri` and `DataProtection:KeyId` to persist ASP.NET Core Data Protection keys in Blob Storage wrapped with an Azure Key Vault key, so sessions survive scale-out, restarts, and slot swaps.
+- **Polling interval**: Configure `pulse:QueuePollingSeconds` (default `10`).
 
 ---
-## Telemetry
-PulseGuard uses OpenTelemetry for its own traces, metrics and logs. The exporter is picked at startup:
+
+## Observability (OpenTelemetry)
+
+PulseGuard uses OpenTelemetry for its own traces, metrics, and logs. The exporter is selected at startup:
 
 | Setting | Exporter |
 | --- | --- |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` set | OTLP (e.g. Grafana Cloud), configured with the standard `OTEL_EXPORTER_OTLP_*` variables such as `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_PROTOCOL` |
-| Otherwise, `APPLICATIONINSIGHTS_CONNECTION_STRING` set | Azure Monitor OpenTelemetry exporter (Application Insights) |
-| Neither | No telemetry is exported |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` set | **OTLP** (e.g. Grafana Cloud, Jaeger, Collector), configured via standard `OTEL_EXPORTER_OTLP_*` variables (`OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_PROTOCOL`, etc.) |
+| Otherwise, `APPLICATIONINSIGHTS_CONNECTION_STRING` set | **Azure Monitor** OpenTelemetry exporter |
+| Neither | No telemetry exported |
 
-Both exporters receive the same resource attributes and instrumentation. The Application Insights SDK is no longer used, so its settings (`APPLICATIONINSIGHTS_DEPENDENCY_TRACKING`, `APPLICATIONINSIGHTS_DISABLE_USER_TRACKING`) have no effect.
-
-This is separate from the ApplicationInsights and LogAnalyticsWorkspace agent checks, which read telemetry of the *monitored* applications.
-
-Traces cover incoming requests, outgoing HttpClient calls and Azure SDK operations; `/health` and `/warmup` are excluded. Metrics cover ASP.NET Core, HttpClient, .NET runtime and process, plus a `PulseGuard` meter:
+Traces cover incoming requests, outgoing `HttpClient` calls, and Azure SDK operations (`/health` and `/warmup` are excluded). Metrics cover ASP.NET Core, `HttpClient`, .NET runtime and process, `MemoryCache` (`Microsoft.Extensions.Caching.Memory.MemoryCache`), and the `PulseGuard` meter:
 
 | Instrument | Tags | Meaning |
 | --- | --- | --- |
-| `pulseguard.check.duration` (histogram, s) | `pulseguard.check.type`, `pulseguard.check.state` | Every pulse check, with its resulting state |
-| `pulseguard.check.state_changes` | `pulseguard.check.state` | Checks whose state, message or error changed |
-| `pulseguard.check.alert_thresholds` | | Checks that reached the alert threshold |
-| `pulseguard.agent.duration` (histogram, s) | `pulseguard.agent.type`, `pulseguard.outcome` | Agent check runs |
+| `pulseguard.check.duration` (histogram, s) | `pulseguard.check.type`, `pulseguard.check.state` | Duration of pulse checks by type and resulting state |
+| `pulseguard.check.result_duration` (histogram, s, no buckets) | `pulseguard.check.group`, `pulseguard.check.name`, `pulseguard.check.state` | Per-check count and average duration by group, name, and state |
+| `pulseguard.check.state_changes` | `pulseguard.check.state` | Checks whose state, message, or error changed |
+| `pulseguard.check.alert_thresholds` | | Checks that reached `AlertThreshold` |
+| `pulseguard.agent.duration` (histogram, s) | `pulseguard.agent.type`, `pulseguard.outcome` | Agent check run duration |
 | `pulseguard.jobs.scheduled` | `pulseguard.job.kind` | Check jobs queued per interval |
-| `pulseguard.jobs.processed` | `pulseguard.outcome` | Check jobs taken from the queue (`completed`, `expired`, `failed`, `released`) |
+| `pulseguard.jobs.processed` | `pulseguard.outcome` | Check jobs processed (`completed`, `expired`, `failed`, `released`) |
 | `pulseguard.webhooks.sent` | `pulseguard.webhook.event`, `pulseguard.outcome` | Webhook deliveries |
 
-Logs written through `ILogger` are exported from `Warning` up, set by `Logging:OpenTelemetry:LogLevel` in `appsettings.json`. Other logging providers (e.g. the console) keep using `Logging:LogLevel`. PulseGuard logs several `Information` lines per check, so lowering the export level noticeably increases ingestion volume.
-
-Resource attributes:
-- `service.name`: `pulseguard` by default.
-- `service.version`: the assembly version, without the commit hash.
-- `service.instance.id`: `WEBSITE_INSTANCE_ID` on App Service, otherwise the machine name.
-- `host.*`, `cloud.*` and other App Service attributes: resource detectors.
-- Anything else, such as `service.namespace` or `deployment.environment.name`: the standard `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` environment variables. These are applied last, so they override both the defaults above and the detected values (the App Service detector reports the slot name as `deployment.environment.name`).
-
-`/warmup` is an anonymous health endpoint for App Service warmup (`WEBSITE_WARMUP_PATH`, `WEBSITE_SWAP_WARMUP_PING_PATH`). It loads the Data Protection key ring and queries Table storage, returning 503 when either fails. Use it for warmup only; keep the App Service health check and other monitors on `/health`.
+- **Log export**: Exported from `Warning` up via `Logging:OpenTelemetry:LogLevel` in `appsettings.json` (console logging continues using `Logging:LogLevel`).
+- **Resource attributes**: Defaults `service.name` to `pulseguard`, sets `service.version` and `service.instance.id`, runs host/cloud/App Service detectors, and applies `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` last so they override detected values.
 
 ---
-## Sample JSON Subset (Json Check)
-ComparisonValue:
-```
-{"status":"ok","version":"1.0"}
-```
-Target response may contain superset:
-```
-{"status":"ok","version":"1.0","uptime":12345,"extra":"ignored"}
-```
-Check passes because comparison subset matches intersection.
 
----
-## Minimal Configuration Examples
-PulseConfiguration (StatusCode):
-```
-Group=Core
-Name=Homepage
-Location=https://example.com/
-Type=StatusCode
-Timeout=5000
-Enabled=true
-Headers=User-Agent:PulseGuard
-```
-PulseAgentConfiguration (ApplicationInsights):
-```
-Sqid=cluster-a
-Type=ApplicationInsights
-Location=https://api.applicationinsights.io/v1/apps/<appId>/query
-ApplicationName=api-service-a
-Enabled=true
-Headers=x-api-key:XXXX
-```
-PulseAgentConfiguration (WebAppDeployment):
-```
-Sqid=web-deployments
-Type=WebAppDeployment
-SubscriptionId=<subscription-id>
-Location=my-resource-group
-ApplicationName=my-web-app
-Enabled=true
-```
-PulseAgentConfiguration (DevOpsDeployment):
-```
-Sqid=pipeline-deployments
-Type=DevOpsDeployment
-Location=MyProject
-ApplicationName=MyTeam
-SubscriptionId=123
-BuildDefinitionId=456
-Enabled=true
-Headers=Authorization:Basic <base64-encoded-PAT>
-```
+## Changelog
 
----
-## Extensibility Notes
-- Factories isolate enum → implementation mapping; missing mapping yields `ArgumentOutOfRangeException` ensuring misconfiguration surfaces early.
-- Fast string helpers provide O(1) enum parsing without reflection; keep them updated when extending.
+See [CHANGELOG.md](CHANGELOG.md) for the full release history.
