@@ -8,13 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-> Adds multi-instance support through shared storage queues, API key access, identity-based storage access, and new health query and listing APIs, alongside overview and dashboard refinements and dependency upgrades.
+> Adds multi-instance support through shared storage queues, identity-based Azure Storage and shared Data Protection keys, OpenTelemetry/OTLP observability, API key authentication, guided Azure/DevOps agent discovery, and pulse check sample responses, alongside upgrades to .NET 11 and Angular 22.3.
 
 ### Added
 
 - Added multi-instance support: all instances sharing a storage account cooperate as one deployment. Each interval one instance claims the tick (`State` table) and enqueues one job per check or agent group on the `checkjobs` queue, which every instance executes up to `SimultaneousPulses` at a time.
 - Added a `pulse:QueuePollingSeconds` option controlling how often instances poll the shared queues.
-- Added a "Running Multiple Instances" section to the README.
 - Added an anonymous `/warmup` health endpoint for App Service warmup that loads the Data Protection key ring and queries Table storage.
 - Added OTLP export: when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, traces, metrics and logs are sent over OTLP; otherwise Azure Monitor is used when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set. Extra resource attributes can be supplied through `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES`. Logs are exported from `Warning` up (`Logging:OpenTelemetry:LogLevel`).
 - Added a `PulseGuard` meter with pulse check duration and state, state changes, alert thresholds, agent check runs, check jobs scheduled and processed, and webhook deliveries.
@@ -29,43 +28,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Synced the overview heatmap selection to the URL so a specific view can be shared and restored.
 - Added Zstandard (`zstd`) response compression, preferred over Brotli and Gzip for clients that support it.
 - Added `MemoryCache` metrics (`Microsoft.Extensions.Caching.Memory.MemoryCache` meter: requests with hit/miss, evictions, entries) to the OpenTelemetry export.
+- Added a live, collapsible sample-response preview panel to the Pulse Check admin editor covering all check types (`HealthApi`, `HealthCheck`, `StatusApi`, `StatusCode`, `Json`, `Contains`), with Healthy/Failing toggles, copy-to-clipboard, and dynamic `Comparison Value` previews for `Json` and `Contains`.
+- Added admin discovery endpoints (`api/1.0/admin/discovery/azure/*` and `api/1.0/admin/discovery/devops/*`) and a guided **Discover / Manual** picker in the Agent Check admin editor to browse and select Azure Subscriptions, Log Analytics Workspaces, Workspace `AppRoleName`s, Azure Web Apps, and Azure DevOps Organizations, Projects, Environments, Build Definitions, Release Definitions, and Stages.
 
 ### Changed
 
-- Reworked scheduling around the `checkjobs` queue with new `CheckWorkerHostedService`, `PulseEventRefreshHostedService` and `PulseCheckExecutor`. Webhooks are now sent by every instance from the shared `webhooks` queue.
+- Webhooks are now sent by every instance from the shared `webhooks` queue.
 - Live updates (SSE) now poll the `RecentPulses` table while clients are connected, so they work across instances but can lag a few seconds behind.
-- Moved storage registration into a dedicated `StorageSetup`. Queue clients are now resolved from a shared `QueueServiceClient` instead of being built from a connection string.
-- Moved sqid generation for new pulses from `PulseStore` into the admin routes.
 - Replaced the pulse detail "Since" metric with a "Slowest" metric on the dashboard.
-- Migrated the Views V3 test runner from Jest to Vitest and Angular's unit-test builder.
-- Enabled NuGet lock files, with locked-mode restore on CI builds.
 - Replaced the Application Insights SDK with plain OpenTelemetry (ASP.NET Core, HttpClient, Azure SDK, runtime and process instrumentation, App Service and host resource detectors). Health probes are excluded from traces.
 - Azure clients (storage, Data Protection, ARM and Log Analytics) share one credential: `ManagedIdentityCredential` on App Service (user-assigned when `AZURE_CLIENT_ID` is set, otherwise system-assigned), `DefaultAzureCredential` elsewhere or when `AZURE_CLIENT_SECRET` is set.
 - The OpenAPI document now targets OpenAPI 3.2 (the .NET 11 default), which also describes the event payload of the SSE endpoints.
 - Enabled runtime-async (`runtime-async=on`) for the backend.
-- Marked `WebhookEventBase`, `AgentReport` and `CredentialEntry` as C# 15 `closed` hierarchies and switched their type checks to exhaustive `switch` expressions, so a new subtype fails the build until it is handled.
+- Gated OpenAPI/Scalar endpoints to Development and added startup validation for configuration options.
+- Admin `PUT` updates now return `204 NoContent` with timeout validation, and admin routes return proper `409 Conflict` and `404 NotFound` responses.
+- Replaced `Newtonsoft.Json` in `JsonPulseCheck` with `System.Text.Json`.
 
 ### Fixed
 
-- Fixed history bar accuracy on the pulse detail view, with added uptime and chart-logic test coverage.
+- Fixed Views V3 live pulse streaming silently stopping after 1,000 SSE events.
+- Fixed Views V3 admin loading states and filtered API Keys badge count, archived-data race conditions when switching pulses, metrics chart resizing when CPU metrics are absent, and overlapping overview load requests.
+- Fixed history bar accuracy on the pulse detail view.
+- Fixed the Content Security Policy `form-action` directive blocking OpenID Connect form-post sign-in by allowing the configured `Authentication:Authority` origin when authentication is enabled.
+- Fixed authentication cookie flags and default settings.
+- Fixed a semaphore release-on-cancellation bug and error deserialization in `OAuth2CredentialsService`.
+- Fixed undisposed `HttpRequestMessage` and `HttpResponseMessage` instances across pulse checks, agents, OAuth2 token requests, and webhook delivery.
+- Fixed unsanitized KQL string interpolation in `LogAnalyticsWorkspaceAgent`, unguarded identifier lookups in pulse/health/event routes, and the cache key typo and pre-midnight archive cache expiry edge case in `ProtoPulseRoutes`.
+- Hardened `/warmup` health checks to honor pre-cancelled tokens and return explicit `Unhealthy` results with exception details on failure.
+- Fixed pulse check and executor edge cases: rejected whitespace-only bodies consistently across `HealthApi`, `StatusApi`, `HealthCheck`, and `Json` checks; trimmed `HealthCheck` status responses; guarded missing `ComparisonValue` in `ContainsPulseCheck`; skipped malformed header entries without `:`; caught `OperationCanceledException` for timeouts and recorded actual elapsed duration on non-timeout failures.
+- Fixed bugs across all five agents: propagated `OperationCanceledException`, rejected non-finite (`NaN`/`Infinity`) metric values, guarded KQL division-by-zero and nullable counter cells in `ApplicationInsightsAgent` and `LogAnalyticsWorkspaceAgent`, replaced crashing `First()` matching with case-insensitive lookup in `LogAnalyticsWorkspaceAgent`, fixed `WebAppDeploymentAgent` Kudu status mapping (`0..4`) and out-of-order window filtering, URI-escaped Azure DevOps URL segments, cached build enrichments in `DevOpsDeploymentAgent`, and computed `DevOpsReleaseAgent` job ranges via `Min`/`Max` timestamps.
 
 ### Dependencies
 
 - Upgraded the backend to .NET 11 (`net11.0`).
 - Resolved package vulnerabilities by upgrading backend NuGet dependencies and Angular (Views V3) npm packages, and pinned `Microsoft.Bcl.Cryptography` 11.0.1 to replace the vulnerable 10.0.2 pulled in by `Microsoft.IdentityModel.Tokens` (GHSA-jhxf-6qff-p2jg).
 - Upgraded Angular (Views V3) through several releases, up to 22.3. Views V3 now requires Node.js 22.22.3+, 24.15+ or 26+ and npm 12.2+.
-- Upgraded backend packages, including Azure Storage, ASP.NET Core 11.0.1, FastExpressionCompiler 6, Microsoft.OpenApi 3, OpenTelemetry 1.22, Polly, protobuf-net, Scalar 3 and the Roslynator and Visual Studio Threading analyzers.
-- Upgraded Views V3 npm packages, including Vitest 5.1, jsdom 31, Bootstrap 5.3.9, d3, mathjs and Prettier.
-- Upgraded TableStorage to 6.3.0 and dropped the direct references to `TableStorage`, `TableStorage.Blobs`, `TableStorage.Core` and `TableStorage.Fluent`, which now come in transitively through their `RuntimeCompilations` packages.
-- Replaced Jest testing dependencies with Vitest, jsdom, and Vitest coverage tooling in Views V3.
+- Upgraded backend packages, including Azure Storage, ASP.NET Core 11.0.1, FastExpressionCompiler 6, Microsoft.OpenApi 3, OpenTelemetry 1.22, protobuf-net, Scalar 3 and the Roslynator and Visual Studio Threading analyzers.
+- Upgraded Views V3 npm packages, including Vitest 5.1, jsdom 31, Bootstrap 5.3.9, d3 and Prettier.
 
 ### Removed
 
-- Removed the in-process async storage pipeline (`AsyncPulseStoreService` and `AsyncPulseStoreHostedService`) and `SignalService`, superseded by the queue-based multi-instance design.
 - Removed the `PulseOptions.Store` option, as storage clients are now registered through dependency injection.
-- Removed unused packages: `Azure.Monitor.Query`, `NUglify`, `WebMarkupMin.Core`, `Microsoft.CodeAnalysis.*`, `protobuf-net.BuildTools` and `MagicConstants`.
-- Removed the Jest configuration, setup file, and Jest-specific test dependencies from Views V3.
 - Removed `Microsoft.ApplicationInsights.AspNetCore`, the authenticated user tracking middleware and the `APPLICATIONINSIGHTS_DEPENDENCY_TRACKING` / `APPLICATIONINSIGHTS_DISABLE_USER_TRACKING` settings.
+- Removed `Newtonsoft.Json` from the backend.
 
 ---
 
