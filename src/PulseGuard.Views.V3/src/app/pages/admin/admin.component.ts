@@ -162,7 +162,7 @@ export class AdminComponent implements OnInit {
     this.toggleEnabled(
       this.adminService.togglePulseEnabled(config.id, enabled),
       this.pulseConfigs,
-      config.id,
+      (item) => item.id === config.id,
       enabled,
       'Failed to update pulse check.',
     );
@@ -172,7 +172,7 @@ export class AdminComponent implements OnInit {
     this.toggleEnabled(
       this.adminService.toggleAgentConfig(config.id, config.subType, enabled),
       this.agentConfigs,
-      config.id,
+      (item) => item.id === config.id && item.subType === config.subType,
       enabled,
       'Failed to update agent check.',
     );
@@ -182,21 +182,21 @@ export class AdminComponent implements OnInit {
     this.toggleEnabled(
       this.adminService.toggleWebhook(webhook.id, enabled),
       this.webhooks,
-      webhook.id,
+      (item) => item.id === webhook.id,
       enabled,
       'Failed to update webhook.',
     );
   }
 
-  private toggleEnabled<T extends { id: string; enabled?: boolean }>(
+  private toggleEnabled<T extends { enabled?: boolean }>(
     request$: Observable<unknown>,
     target: WritableSignal<T[]>,
-    id: string,
+    matches: (item: T) => boolean,
     enabled: boolean,
     errorMessage: string,
   ): void {
     request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => target.update((list) => list.map((item) => item.id === id ? { ...item, enabled } : item)),
+      next: () => target.update((list) => list.map((item) => matches(item) ? { ...item, enabled } : item)),
       error: () => this.notifications.error(errorMessage),
     });
   }
@@ -248,7 +248,7 @@ export class AdminComponent implements OnInit {
     this.confirmDelete(
       () => this.adminService.deletePulseConfig(id),
       this.pulseConfigs,
-      id,
+      (item) => item.id === id,
       'Pulse configuration deleted.',
       'Failed to delete pulse configuration.',
     );
@@ -258,7 +258,7 @@ export class AdminComponent implements OnInit {
     this.confirmDelete(
       () => this.adminService.deleteAgentConfig(config.id, config.subType),
       this.agentConfigs,
-      config.id,
+      (item) => item.id === config.id && item.subType === config.subType,
       'Agent configuration deleted.',
       'Failed to delete agent configuration.',
     );
@@ -268,7 +268,7 @@ export class AdminComponent implements OnInit {
     this.confirmDelete(
       () => this.adminService.deleteWebhook(id),
       this.webhooks,
-      id,
+      (item) => item.id === id,
       'Webhook deleted.',
       'Failed to delete webhook.',
     );
@@ -278,7 +278,7 @@ export class AdminComponent implements OnInit {
     this.confirmDelete(
       () => this.adminService.deleteUser(id),
       this.users,
-      id,
+      (item) => item.id === id,
       'User deleted.',
       'Failed to delete user.',
     );
@@ -288,7 +288,7 @@ export class AdminComponent implements OnInit {
     this.confirmDelete(
       () => this.adminService.deleteCredential(cred),
       this.credentials,
-      cred.id,
+      (item) => item.id === cred.id,
       'Credential deleted.',
       'Failed to delete credential.',
     );
@@ -298,16 +298,16 @@ export class AdminComponent implements OnInit {
     this.confirmDelete(
       () => this.adminService.deleteAdminApiKey(apiKey.id),
       this.apiKeys,
-      apiKey.id,
+      (item) => item.id === apiKey.id,
       'API key revoked.',
       'Failed to revoke API key.',
     );
   }
 
-  private confirmDelete<T extends { id: string }>(
+  private confirmDelete<T>(
     requestFactory: () => Observable<unknown>,
     target: WritableSignal<T[]>,
-    id: string,
+    matches: (item: T) => boolean,
     successMessage: string,
     errorMessage: string,
   ): void {
@@ -316,7 +316,7 @@ export class AdminComponent implements OnInit {
       if (confirmed) {
         requestFactory().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
           next: () => {
-            target.update((list) => list.filter((item) => item.id !== id));
+            target.update((list) => list.filter((item) => !matches(item)));
             this.notifications.success(successMessage);
           },
           error: () => this.notifications.error(errorMessage),

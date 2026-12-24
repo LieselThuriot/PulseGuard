@@ -261,6 +261,65 @@ describe('AdminComponent', () => {
     });
   });
 
+  describe('toggleAgent', () => {
+    beforeEach(async () => {
+      adminService['getConfigurations'].mockReturnValue(of([
+        pulseEntry('a1', { type: PulseEntryType.Agent, subType: 'ApplicationInsights' }),
+        pulseEntry('a1', { type: PulseEntryType.Agent, subType: 'DevOpsDeployment' }),
+        pulseEntry('a1', { type: PulseEntryType.Agent, subType: 'LogAnalyticsWorkspace' }),
+      ]));
+      createComponent();
+      await flushPromises();
+    });
+
+    it('should update only the matching id and subType after the API succeeds', () => {
+      adminService['toggleAgentConfig'].mockReturnValue(of(undefined));
+
+      component.toggleAgent(component.agentConfigs()[1], false);
+
+      expect(adminService['toggleAgentConfig']).toHaveBeenCalledWith('a1', 'DevOpsDeployment', false);
+      expect(component.agentConfigs().map((c) => [c.subType, c.enabled])).toEqual([
+        ['ApplicationInsights', true],
+        ['DevOpsDeployment', false],
+        ['LogAnalyticsWorkspace', true],
+      ]);
+      expect(notifications.error).not.toHaveBeenCalled();
+    });
+
+    it('should leave every agent unchanged and notify when the API fails', () => {
+      adminService['toggleAgentConfig'].mockReturnValue(throwError(() => new Error('fail')));
+
+      component.toggleAgent(component.agentConfigs()[1], false);
+
+      expect(component.agentConfigs().map((c) => c.enabled)).toEqual([true, true, true]);
+      expect(notifications.error).toHaveBeenCalledWith('Failed to update agent check.');
+    });
+  });
+
+  describe('deleteAgentConfig', () => {
+    beforeEach(async () => {
+      adminService['getConfigurations'].mockReturnValue(of([
+        pulseEntry('a1', { type: PulseEntryType.Agent, subType: 'ApplicationInsights' }),
+        pulseEntry('a1', { type: PulseEntryType.Agent, subType: 'DevOpsDeployment' }),
+        pulseEntry('a1', { type: PulseEntryType.Agent, subType: 'LogAnalyticsWorkspace' }),
+      ]));
+      createComponent();
+      await flushPromises();
+    });
+
+    it('should remove only the matching id and subType after confirmation', async () => {
+      modal.open.mockReturnValue({ result: Promise.resolve(true) });
+      adminService['deleteAgentConfig'].mockReturnValue(of(undefined));
+
+      component.deleteAgentConfig(component.agentConfigs()[1]);
+      await flushPromises();
+
+      expect(adminService['deleteAgentConfig']).toHaveBeenCalledWith('a1', 'DevOpsDeployment');
+      expect(component.agentConfigs().map((c) => c.subType)).toEqual(['ApplicationInsights', 'LogAnalyticsWorkspace']);
+      expect(notifications.success).toHaveBeenCalledWith('Agent configuration deleted.');
+    });
+  });
+
   describe('confirmDelete', () => {
     beforeEach(async () => {
       adminService['getConfigurations'].mockReturnValue(of([pulseEntry('p1'), pulseEntry('p2')]));
