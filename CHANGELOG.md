@@ -4,32 +4,30 @@ All notable changes to PulseGuard are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
----
-
 ## [Unreleased]
 
-> Adds multi-instance support through shared storage queues, identity-based Azure Storage and shared Data Protection keys, OpenTelemetry/OTLP observability, API key authentication, guided Azure/DevOps agent discovery, and pulse check sample responses, alongside upgrades to .NET 11 and Angular 22.3.
+> Multi-instance support, identity-based Azure storage, OpenTelemetry/OTLP, API keys, Azure/DevOps discovery, and pulse check sample responses, plus .NET 11 and Angular 22.3.
 
 ### Added
 
-- Added multi-instance support: all instances sharing a storage account cooperate as one deployment. Each interval one instance claims the tick (`State` table) and enqueues one job per check or agent group on the `checkjobs` queue, which every instance executes up to `SimultaneousPulses` at a time.
-- Added a `pulse:QueuePollingSeconds` option controlling how often instances poll the shared queues.
-- Added an anonymous `/warmup` health endpoint for App Service warmup that loads the Data Protection key ring and queries Table storage.
-- Added OTLP export: when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, traces, metrics and logs are sent over OTLP; otherwise Azure Monitor is used when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set. Extra resource attributes can be supplied through `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES`. Logs are exported from `Warning` up (`Logging:OpenTelemetry:LogLevel`).
-- Added a `PulseGuard` meter with pulse check duration and state, state changes, alert thresholds, agent check runs, check jobs scheduled and processed, and webhook deliveries.
-- Added API key access: administrators can create, list and revoke API keys (optional expiry, up to 365 days) from a new admin page and the `api/1.0/admin/api-keys` routes, guarded by a new `ApiKeys` role.
-- Added API key authentication through the `x-api-key` header, combined with cookie authentication in a single `CookieOrApiKey` scheme. Keys are stored as SHA-256 hashes and validated keys are cached for one minute.
-- Added identity-based storage access: when a `PulseStore` setting (e.g. environment variable) holds a storage account name, table, blob and queue clients are created with the app's Azure credential. It takes precedence over the `PulseStore` connection string.
-- Added shared ASP.NET Core Data Protection keys: when `DataProtection:BlobUri` and `DataProtection:KeyId` are set, keys are stored in that blob and wrapped with that Key Vault key using the app's Azure credential, so sign-in cookies survive scale-out, restarts and slot swaps.
-- Added a health query route that returns an aggregated, simplified health view for a list of check IDs.
-- Added a `health/query/details` route that returns per-check JSON details (group, name, state and last elapsed time) for one or more check IDs.
-- Added a `pulses/list` route returning all configured identifiers, sorted by group and name.
-- Added incident filtering to the overview page so operators can narrow the view to affected checks.
-- Synced the overview heatmap selection to the URL so a specific view can be shared and restored.
-- Added Zstandard (`zstd`) response compression, preferred over Brotli and Gzip for clients that support it.
-- Added `MemoryCache` metrics (`Microsoft.Extensions.Caching.Memory.MemoryCache` meter: requests with hit/miss, evictions, entries) to the OpenTelemetry export.
-- Added a live, collapsible sample-response preview panel to the Pulse Check admin editor covering all check types (`HealthApi`, `HealthCheck`, `StatusApi`, `StatusCode`, `Json`, `Contains`), with Healthy/Failing toggles, copy-to-clipboard, and dynamic `Comparison Value` previews for `Json` and `Contains`.
-- Added admin discovery endpoints (`api/1.0/admin/discovery/azure/*` and `api/1.0/admin/discovery/devops/*`) and a guided **Discover / Manual** picker in the Agent Check admin editor to browse and select Azure Subscriptions, Log Analytics Workspaces, Workspace `AppRoleName`s, Azure Web Apps, and Azure DevOps Organizations, Projects, Environments, Build Definitions, Release Definitions, and Stages.
+- Multi-instance support: instances sharing a storage account run as one deployment. Each interval one instance claims the tick (`State` table) and enqueues one job per check or agent group on the `checkjobs` queue, which every instance works through, up to `SimultaneousPulses` at a time.
+- `pulse:QueuePollingSeconds` option, which sets how often instances poll the shared queues.
+- Anonymous `/warmup` health endpoint for App Service warmup. It loads the Data Protection key ring and queries Table storage.
+- OTLP export. When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, traces, metrics and logs go over OTLP; otherwise Azure Monitor is used when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set. Extra resource attributes come from `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES`. Logs are exported from `Warning` up (`Logging:OpenTelemetry:LogLevel`).
+- `PulseGuard` meter covering pulse check duration and state, state changes, alert thresholds, agent check runs, check jobs scheduled and processed, and webhook deliveries.
+- API key management: administrators can create, list and revoke API keys (optional expiry, up to 365 days) from a new admin page and the `api/1.0/admin/api-keys` routes. A new `ApiKeys` role guards them.
+- API key authentication via the `x-api-key` header, combined with cookie auth in a single `CookieOrApiKey` scheme. Keys are stored as SHA-256 hashes, and validated keys are cached for one minute.
+- Identity-based storage access. When a `PulseStore` setting (for example, an environment variable) holds a storage account name, table, blob and queue clients use the app's Azure credential. This takes precedence over the `PulseStore` connection string.
+- Shared ASP.NET Core Data Protection keys. When `DataProtection:BlobUri` and `DataProtection:KeyId` are set, keys are stored in that blob and wrapped with that Key Vault key using the app's Azure credential. Sign-in cookies survive scale-out, restarts and slot swaps.
+- Health query route returning an aggregated, simplified health view for a list of check IDs.
+- `health/query/details` route returning per-check JSON details (group, name, state and last elapsed time) for one or more check IDs.
+- `pulses/list` route returning all configured identifiers, sorted by group and name.
+- Incident filtering on the overview page, so operators can narrow the view to affected checks.
+- Overview heatmap selection syncs to the URL, so a view can be shared and restored.
+- Zstandard (`zstd`) response compression, preferred over Brotli and Gzip for clients that support it.
+- `MemoryCache` metrics (`Microsoft.Extensions.Caching.Memory.MemoryCache` meter: requests with hit/miss, evictions, entries) in the OpenTelemetry export.
+- Collapsible sample-response preview in the Pulse Check admin editor, covering all check types (`HealthApi`, `HealthCheck`, `StatusApi`, `StatusCode`, `Json`, `Contains`). It has Healthy/Failing toggles, copy-to-clipboard, and live `Comparison Value` previews for `Json` and `Contains`.
+- Admin discovery endpoints (`api/1.0/admin/discovery/azure/*` and `api/1.0/admin/discovery/devops/*`) and a **Discover / Manual** picker in the Agent Check admin editor. The picker browses Azure subscriptions, Log Analytics workspaces, Workspace `AppRoleName`s, Azure Web Apps, and Azure DevOps organizations, projects, environments, build definitions, release definitions and stages.
 
 ### Changed
 
@@ -68,34 +66,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
-- Removed the `PulseOptions.Store` option, as storage clients are now registered through dependency injection.
-- Removed `Microsoft.ApplicationInsights.AspNetCore`, the authenticated user tracking middleware and the `APPLICATIONINSIGHTS_DEPENDENCY_TRACKING` / `APPLICATIONINSIGHTS_DISABLE_USER_TRACKING` settings.
-- Removed `Newtonsoft.Json` from the backend.
+- `PulseOptions.Store` option, as storage clients are now registered through dependency injection.
+- `Microsoft.ApplicationInsights.AspNetCore`, the authenticated user tracking middleware, and the `APPLICATIONINSIGHTS_DEPENDENCY_TRACKING` / `APPLICATIONINSIGHTS_DISABLE_USER_TRACKING` settings.
+- `Newtonsoft.Json` from the backend.
 
----
+## [views-v3] - 2026-06-26
 
-## [views-v3] — 2026-06-26
-
-> A ground-up Angular single-page frontend (Views V3) replaces the legacy V1/V2 views, adding an overview dashboard, D3-based charts, heatmaps, live pulse streaming, theming, and a fully componentized admin, all upgraded to Angular 22.
+> Replaces the legacy V1/V2 views with a new Angular single-page frontend, complete with an overview dashboard, D3 charts, heatmaps, live pulse streaming, theming, and a componentized admin, all on Angular 22.
 
 ### Added
 
-- Introduced a brand-new Angular single-page application (Views V3) covering dashboard, pulse-detail, admin, and auth flows, replacing the legacy static views.
-- Added a new Overview page with a live refresh indicator, compact display mode, and time-ago rendering for at-a-glance status across pulses.
-- Added a D3.js-powered response chart alongside the metrics chart, with configurable decimation and percentile controls and extended overlay rendering.
-- Added interactive heatmaps with rich hover tooltips and a shared uptime utility to visualize pulse history over time, backed by new heatmap data support in the backend.
-- Added a history timeline bar and a subtle status-badge variant, plus badge tooltips on the log overview.
-- Added Matrix and Synthwave visual themes selectable from the navbar, backed by a dedicated theme service.
-- Added an automatic version check that detects a new frontend build and prompts the user to reload, including graceful chunk-load error handling.
-- Componentized the admin area into dedicated agent, pulse, webhook, credential, and user list/editor components, with reusable header-editor and string-list-editor controls.
-- Added an extensive Jest test suite across components, services, guards, interceptors, and chart logic.
+- Angular single-page application (Views V3) covering dashboard, pulse detail, admin, and auth flows. It replaces the legacy static views.
+- Overview page with a live refresh indicator, compact display mode, and time-ago rendering for quick status across pulses.
+- D3.js response chart next to the metrics chart, with configurable decimation and percentile controls and extended overlay rendering.
+- Interactive heatmaps with hover tooltips and a shared uptime utility for viewing pulse history over time, with new backend heatmap data support.
+- History timeline bar, a subtle status-badge variant, and badge tooltips on the log overview.
+- Matrix and Synthwave visual themes, selectable from the navbar via a theme service.
+- Automatic version check that detects a new frontend build and prompts the user to reload, with graceful chunk-load error handling.
+- Admin area split into agent, pulse, webhook, credential, and user list/editor components, plus reusable header-editor and string-list-editor controls.
+- Jest test suite across components, services, guards, interceptors, and chart logic.
 
 ### Changed
 
-- Refactored large dashboard components into smaller units and extracted shared chart rendering, utility, and styling modules for maintainability.
-- Improved mobile responsiveness and small-screen behavior for the health bar, controls, navbar, and dashboard layouts.
+- Refactored large dashboard components into smaller units, extracting shared chart rendering, utility, and styling modules.
+- Improved mobile responsiveness for the health bar, controls, navbar, and dashboard layouts.
 - Standardized admin editor layouts and credential selection, renamed the webhook `isEnabled` field to `enabled`, and improved editor back-navigation and routing.
-- Enhanced accessibility and performance across dashboard components and refined tree selection color, default decimation, and percentile settings.
+- Improved accessibility and performance across dashboard components, and refined tree selection color, default decimation, and percentile settings.
 - Optimized scrollbar styling and embedded self-hosted Nunito, Oxanium, and Share Tech Mono fonts.
 - Adopted Angular `@let` bindings for signals reused within templates.
 
@@ -104,12 +100,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Fixed pulse, agent, and webhook creation bugs and corrected loading of the agent editor and its credentials.
 - Fixed agent header validation across DevOps deployment/release and Web App deployment agents and corrected the agent label.
 - Fixed chart zooming, margins, forecast data loading, graph re-rendering on decimation/percentile changes, and assorted chart and input-field rendering issues.
-- Fixed navbar rendering in the Matrix theme and removed awkward growth of the pulse graph.
+- Fixed navbar rendering in the Matrix theme and stopped the pulse graph from growing awkwardly.
 
 ### Removed
 
-- Removed the obsolete Views V1 and Views V2 projects, their assets, and associated backend routes.
-- Removed a redundant startup migration from the backend.
+- Obsolete Views V1 and Views V2 projects, their assets, and their backend routes.
+- Redundant startup migration from the backend.
 
 ### Security
 
@@ -122,32 +118,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Dependencies
 
-- Upgraded the frontend to Angular 22 and bumped the .NET SDK version.
+- Upgraded the frontend to Angular 22 and the .NET SDK version.
 - Migrated protobuf handling from `protobufjs` to `@protobuf-ts/runtime`.
-- Applied multiple rounds of .NET (`Directory.Packages.props`) and npm package upgrades.
+- Upgraded .NET (`Directory.Packages.props`) and npm packages across several rounds.
 
----
+## [credentialmanagement] - 2026-03-06
 
-## [credentialmanagement] — 2026-03-06
-
-> Introduced first-class credential management with OAuth2/API-key/basic auth types, encrypted secret storage, and a dedicated admin credential editor.
+> Credential management with OAuth2, API key, and basic auth types, encrypted secret storage, and an admin credential editor.
 
 ### Added
 
-- Added reusable client credential management, letting pulse checks, agent checks, and webhooks authenticate to protected endpoints using shared credentials configured through a new admin credential editor.
-- Added multiple credential types (OAuth2 client credentials, API key, and basic auth) via a new `CredentialType` model and dedicated credential entities.
-- Added merging of archived results into the API so historical and live pulse data are returned together.
+- Reusable client credential management. Pulse checks, agent checks, and webhooks can authenticate to protected endpoints with shared credentials configured in a new admin credential editor.
+- Credential types for OAuth2 client credentials, API key, and basic auth, via a new `CredentialType` model and credential entities.
+- Archived results merged into the API, so historical and live pulse data come back together.
 
 ### Security
 
-- Added an `EncryptionService` to encrypt stored credential secrets at rest instead of persisting them in plain text.
+- Encrypted stored credential secrets at rest with `EncryptionService`, instead of keeping them in plain text.
 
 ### Changed
 
-- Consolidated credential handling behind a shared `IHaveCredentials` abstraction across pulses, agents, and webhooks for consistent auth configuration.
-- Renamed `TokenService` to `OAuth2CredentialsService` and reworked credential settings to align with the new credential-type model.
-- Rewrote the Azure DevOps release agent for improved robustness.
-- Excluded internal auth token requests from pulse and agent timing measurements so latency metrics reflect only the monitored endpoints.
+- Consolidated credential handling behind a shared `IHaveCredentials` abstraction across pulses, agents, and webhooks.
+- Renamed `TokenService` to `OAuth2CredentialsService` and reworked credential settings for the new credential-type model.
+- Rewrote the Azure DevOps release agent.
+- Excluded internal auth token requests from pulse and agent timing, so latency metrics only reflect the monitored endpoints.
 
 ### Performance
 
@@ -157,35 +151,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Fixed lock release handling in `AuthService` to ensure the lock is always released.
+- Fixed lock release in `AuthService` so the lock is always released.
 - Fixed an incorrect admin icon in the Views frontend.
 
 ### Dependencies
 
 - Upgraded Application Insights telemetry to version 3.0.
-- Applied routine NuGet package updates across the solution.
+- Updated NuGet packages across the solution.
 
----
+## [fluent] - 2026-01-20
 
-## [fluent] — 2026-01-20
-
-> Migrated Azure Table Storage persistence to the Fluent Tables library and modernized the build/solution tooling.
+> Moves Azure Table Storage persistence to the Fluent Tables library and switches the solution to .slnx.
 
 ### Changed
 
-- Reworked Azure Table Storage persistence to use Fluent Tables, updating all table entities (`PulseContext`, `PulseCounter`, `UniqueIdentifier`, `User`), the pulse store, auth setup, app startup, and the event/admin/pulse/badge/health/proto route handlers to the new API.
+- Reworked Azure Table Storage persistence to use Fluent Tables, updating all table entities (`PulseContext`, `PulseCounter`, `UniqueIdentifier`, `User`), the pulse store, auth setup, app startup, and the event/admin/pulse/badge/health/proto route handlers.
 - Raised the default alert threshold to 5 across the pulse options and pulse store.
-- Migrated the solution from the legacy `.sln` format to the new XML-based `.slnx` format.
+- Migrated the solution from the legacy `.sln` format to the XML-based `.slnx` format.
 
 ### Dependencies
 
 - Upgraded backend NuGet packages, including the Table Storage dependencies pulled in by the Fluent Tables migration, and refreshed the Views and Views.V2 frontend project package references.
 
----
+## [sse] - 2025-12-05
 
-## [sse] — 2025-12-05
-
-> Replaced the WebSocket live-event transport with Server-Sent Events and hardened the HTTP responses with a Content Security Policy.
+> Swaps the WebSocket live-event transport for Server-Sent Events and adds a Content Security Policy to API responses.
 
 ### Changed
 
@@ -199,42 +189,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
-- Removed the `WebSocketRoutes` handler and its server-side wiring in favor of SSE.
+- `WebSocketRoutes` handler and its server-side wiring, now that SSE replaces it.
 
 ### Dependencies
 
 - Updated NuGet package references in `Directory.Packages.props` as part of the SSE migration.
 
----
+## [source-gen-logging] - 2025-11-23
 
-## [source-gen-logging] — 2025-11-23
-
-> Migrated all logging to compile-time source-generated log methods for lower-overhead, strongly-typed diagnostics across the entire service.
+> Switches all logging to compile-time source-generated log methods.
 
 ### Changed
 
-- Converted logging throughout the service to source-generated `LoggerMessage` methods, organized into per-subsystem partial classes (`PulseEvents.Agents`, `.Checks`, `.HostedServices`, `.Routes`, `.Store`, `.Webhooks`) covering pulse checks, agent checks, hosted background services, minimal-API routes, the pulse store, and webhook delivery.
-- Replaced the hand-maintained `PulseEventIds` constants with the new source-generated `PulseEvents` logging definitions, updating all agent, check, route, store, hosted-service, and webhook call sites accordingly.
+- Converted logging throughout the service to source-generated `LoggerMessage` methods, split into per-subsystem partial classes (`PulseEvents.Agents`, `.Checks`, `.HostedServices`, `.Routes`, `.Store`, `.Webhooks`).
+- Replaced the hand-maintained `PulseEventIds` constants with source-generated `PulseEvents` definitions and updated the call sites to match.
 
 ### Performance
 
-- Adopted compile-time source-generated logging to eliminate runtime message formatting and boxing overhead on the service's hot logging paths.
+- Generated log methods at compile time, so hot logging paths no longer pay for runtime message formatting or boxing.
 
----
+## [threshold-webhooks] - 2025-11-23
 
-## [threshold-webhooks] — 2025-11-23
-
-> Introduced threshold-breach webhook alerting alongside strongly-typed, polymorphic webhook events, plus a .NET 10 upgrade and a round of reliability fixes.
+> Threshold-breach webhook alerts and strongly-typed, polymorphic webhook events, with the backend moved to .NET 10.
 
 ### Added
 
-- Added threshold-breach alerting that fires webhooks when pulse counters cross configured alert thresholds, backed by a new `PulseCounter` entity and threshold options.
-- Added a dedicated webhook editor view to the admin UI; admin editors now surface which item is currently being edited.
+- Threshold-breach alerting that fires webhooks when pulse counters cross configured alert thresholds, using a new `PulseCounter` entity and threshold options.
+- A webhook editor view in the admin UI. Admin editors now show which item is being edited.
 
 ### Changed
 
-- Reworked webhook events into strongly-typed, polymorphic payloads with explicit event types, simplifying the webhook hosted service and dispatch logic.
-- Streamlined the webhook admin models and routes (creation, update, and entry requests) to align with the new typed webhook events.
+- Reworked webhook events into strongly-typed, polymorphic payloads with explicit event types, and simplified the webhook hosted service and dispatch logic.
+- Reworked the webhook admin models and routes (creation, update, and entry requests) to match the new typed webhook events.
 
 ### Fixed
 
@@ -245,26 +231,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
-- Removed the MagicConstants source-generator project and its associated build tooling.
+- `MagicConstants` source-generator project and its associated build tooling.
 
 ### Dependencies
 
 - Upgraded the backend to .NET 10 and consolidated package references accordingly.
 
----
+## [deployments] - 2025-11-23
 
-## [deployments] — 2025-11-23
-
-> Introduced deployment-monitoring agents for Azure Web App and Azure DevOps, with heatmap deployment markers and admin configuration.
+> Deployment-monitoring agents for Azure Web App and Azure DevOps, with heatmap deployment markers.
 
 ### Added
 
-- Added an Azure DevOps Deployment agent that tracks deployment activity, backed by a new `DeploymentResult` entity and agent check type.
-- Added a DevOps Release agent for monitoring Azure DevOps release pipelines.
-- Added an Azure Web App Deployment agent for tracking web app deployments.
-- Added a build ID filter to the DevOps Deployment agent so shared environments can be scoped to specific builds, plus guidance about the required PAT token.
-- Surfaced deployments on the heatmap as white dots with hover tooltips, and rendered a single consolidated deploy line for near-instant deployments.
-- Extended the admin agent-editor UI to create and configure the new deployment and release agent types.
+- An Azure DevOps Deployment agent that tracks deployment activity, using a new `DeploymentResult` entity and agent check type.
+- A DevOps Release agent for monitoring Azure DevOps release pipelines.
+- An Azure Web App Deployment agent for tracking web app deployments.
+- A build ID filter for the DevOps Deployment agent, so shared environments can be scoped to specific builds, plus guidance on the required PAT token.
+- Deployments show on the heatmap as white dots with hover tooltips. Near-instant deployments render as one consolidated deploy line.
+- The admin agent editor can create and configure the new deployment and release agent types.
 
 ### Changed
 
@@ -282,56 +266,48 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Added and updated NuGet package references in `Directory.Packages.props` for the new deployment agents.
 
----
-
-## [admin-responses] — 2025-11-07
-
-> Admin edit routes now return proper conflict responses for concurrent modifications.
+## [admin-responses] - 2025-11-07
 
 ### Changed
 
-- Reworked admin routes (agent, pulse, user, and webhook editors) to return HTTP conflict responses when concurrent modifications are detected, with the corresponding editor UIs updated to handle the new conflict states.
+- Reworked admin routes (agent, pulse, user, and webhook editors) to return HTTP conflict responses when concurrent modifications are detected, and updated the editor UIs to handle the new conflict states.
 
----
+## [forecasting] - 2025-10-30
 
-## [forecasting] — 2025-10-30
-
-> Introduced client-side forecasting for pulse trends alongside script consolidation and error-handling refinements in the V2 frontend.
+> Client-side forecasting for pulse trends in the V2 frontend, plus script and error-handling cleanup.
 
 ### Added
 
-- Added a forecasting feature to the V2 dashboard, with a dedicated forecasting engine (`index.forecast.js`) wired into the detail view to project pulse trends.
-- Added the missing Popper dependency to the admin editors (agent, pulse, user, webhook) and the main index so tooltip and dropdown positioning works correctly.
+- A forecasting feature for the V2 dashboard. A forecasting engine (`index.forecast.js`) is wired into the detail view to project pulse trends.
+- The missing Popper dependency in the admin editors (agent, pulse, user, webhook) and the main index, so tooltips and dropdowns position correctly.
 
 ### Changed
 
-- Consolidated and reorganized script includes across the admin editors and main index page for cleaner, more consistent asset loading.
+- Consolidated script includes across the admin editors and main index page.
 
 ### Fixed
 
 - Suppressed spurious error display when in-flight requests are aborted in the detail view.
 - Corrected a boolean check in the backend request handling (`Program.cs`).
 
----
+## [admin] - 2025-10-27
 
-## [admin] — 2025-10-27
-
-> Introduced a full web-based administration console for managing pulse checks, agents, webhooks, and users, backed by new admin API routes and authentication.
+> A web-based admin console for managing pulse checks, agents, webhooks, and users, with admin API routes and authentication.
 
 ### Added
 
-- Added administration screens with backing admin API routes for creating, updating, and deleting pulse checks and agent checks directly from the UI.
-- Added webhook management, letting operators configure webhook endpoints and their trigger conditions through dedicated editor screens.
-- Added user management with create, update, rename, and delete support, including optional roles per user.
-- Added user display names and a last-visited timestamp shown in the admin user list.
-- Organized the admin console into a tabbed view separating pulses, agents, webhooks, and users.
-- Added sortable admin listings.
-- Added diagnostic logging across the admin routes.
-- Documented setup and usage in an expanded README.
+- Administration screens and backing admin API routes for creating, updating, and deleting pulse checks and agent checks from the UI.
+- Webhook management, letting operators configure webhook endpoints and their trigger conditions through editor screens.
+- User management with create, update, rename, and delete support, including optional roles per user.
+- User display names and a last-visited timestamp in the admin user list.
+- The admin console uses tabs to separate pulses, agents, webhooks, and users.
+- Sortable admin listings.
+- Diagnostic logging across the admin routes.
+- An expanded README covering setup and usage.
 
 ### Changed
 
-- Refactored the admin frontend from monolithic scripts into per-entity editor modules (pulse, agent, webhook, user) with shared common logic, cutting overall code size substantially.
+- Split the admin frontend's monolithic scripts into per-entity editor modules (pulse, agent, webhook, user) with shared common logic, cutting overall code size.
 - Consolidated the editor action buttons and user-management logic into shared, reusable components.
 
 ### Fixed
@@ -347,19 +323,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Upgraded backend NuGet package dependencies.
 
----
+## [agents] - 2025-08-28
 
-## [agents] — 2025-08-28
-
-> Introduced Agent Checks — resource and performance metric monitoring via Application Insights and Log Analytics Workspace, with CPU, memory, and IO graphs in the frontend.
+> Agent Checks for resource and performance metrics from Application Insights and Log Analytics Workspace, with CPU, memory, and IO graphs.
 
 ### Added
 
-- Introduced Agent Checks, a new monitoring type that collects resource and performance metrics alongside existing pulse checks, backed by new agent configuration, check-result entities, and blob-backed storage.
-- Added an Application Insights agent for querying application resource and performance metrics.
-- Added a Log Analytics Workspace agent for querying resource and performance metrics via Kusto.
-- Added agent metric views to the dashboard details screen, including CPU and memory graphs and dedicated IO tracking with distinct coloring.
-- Enabled bulk agent execution so a single agent can serve multiple services and share a single location, reducing redundant queries.
+- Agent Checks, a new monitoring type that collects resource and performance metrics next to pulse checks. It uses new agent configuration, check-result entities, and blob-backed storage.
+- An Application Insights agent for querying application resource and performance metrics.
+- A Log Analytics Workspace agent for querying resource and performance metrics via Kusto.
+- Agent metric views on the dashboard details screen, with CPU and memory graphs and IO tracking in its own color.
+- Bulk agent execution, so a single agent can serve multiple services that share a location and avoid redundant queries.
 
 ### Changed
 
@@ -369,7 +343,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Corrected metric timestamp mapping so CPU, memory, and IO graphs render gaps accurately and align data points correctly.
+- Corrected metric timestamp mapping so CPU, memory, and IO graphs render gaps accurately and line up data points correctly.
 - Fixed the Log Analytics Workspace query to filter on time before the app role name and to use the query time range correctly.
 - Stopped projecting the timestamp for Application Insights queries to avoid incorrect metric mapping.
 - Fixed a null reference in the pulse hosted background service.
@@ -378,73 +352,67 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Added the Azure Monitor / Log Analytics query package required by the new Log Analytics Workspace agent.
 
----
+## [live-events] - 2025-08-13
 
-## [live-events] — 2025-08-13
-
-> Introduced real-time live event streaming over Server-Sent Events and WebSockets, backed by health badge and date-range enhancements in the V2 frontend.
+> Live event streaming over Server-Sent Events and WebSockets, with health badges and date-range presets in the V2 frontend.
 
 ### Added
 
-- Added a live event stream backend exposing real-time pulse updates through new event routes and a dedicated `PulseEventService`, with supporting event models and serializer context.
-- Added WebSocket support with a new `WebSocketRoutes` endpoint and a live view in the V2 frontend for streaming pulse state as it changes.
-- Added additional WebSocket entry points so live updates can be consumed from more views/contexts.
-- Added health badges to the V2 dashboard with color-intensity styling to convey status severity at a glance.
-- Added prefilled date ranges to the V2 detail/overview views for quicker time-window selection.
+- A live event stream backend that exposes real-time pulse updates through new event routes and a `PulseEventService`, with supporting event models and serializer context.
+- WebSocket support through a new `WebSocketRoutes` endpoint, plus a V2 frontend live view that streams pulse state as it changes.
+- More WebSocket entry points, so live updates can be consumed from additional views and contexts.
+- Health badges on the V2 dashboard, colored by status severity.
+- Prefilled date ranges on the V2 detail and overview views for quicker time-window selection.
 
 ### Changed
 
-- Improved live-view error handling in the frontend to surface a toast and dismiss the offcanvas panel when a connection error occurs.
+- Live-view connection errors now show a toast and dismiss the offcanvas panel.
 
 ### Fixed
 
-- Fixed WebSocket group names containing dots that were rejected by some reverse proxies.
-- Fixed WebSocket inputs to be URI-component encoded before use.
+- Fixed WebSocket group names containing dots, which some reverse proxies rejected.
+- Fixed WebSocket inputs so they are URI-component encoded before use.
 
 ### Dependencies
 
 - Upgraded NuGet package dependencies in `Directory.Packages.props`.
 
----
+## [proto] - 2025-06-23
 
-## [proto] — 2025-06-23
-
-> Introduced Protobuf-encoded pulse responses end-to-end, with a decoupled Table Storage layer and streaming async result handling.
+> End-to-end Protobuf pulse responses, with a decoupled Table Storage layer and streaming async results.
 
 ### Added
 
-- Added Protobuf-encoded pulse responses with dedicated proto pulse routes and a shared `ProtoResult` type, plus client-side Protobuf decoding in the Views V2 dashboard.
-- Added streaming pulse retrieval using `IAsyncEnumerable` across the async pulse store and webhook services.
+- Protobuf-encoded pulse responses through proto pulse routes and a shared `ProtoResult` type, with client-side Protobuf decoding in the Views V2 dashboard.
+- Streaming pulse retrieval with `IAsyncEnumerable` across the async pulse store and webhook services.
 
 ### Changed
 
-- Decoupled Azure Table Storage into its own layer, simplifying pulse route and entity persistence wiring.
-- Slimmed down pulse and webhook models (`PulseEvent`, `PulseOverview`, `PulseReport`, `WebhookEvent`) and their serialization to support the new Protobuf pipeline.
+- Decoupled Azure Table Storage into its own layer, which simplifies pulse route and entity persistence wiring.
+- Slimmed down pulse and webhook models (`PulseEvent`, `PulseOverview`, `PulseReport`, `WebhookEvent`) and their serialization for the new Protobuf pipeline.
 
 ### Security
 
-- Added authentication setup wiring (`AuthSetup`) applied to the pulse routes.
+- Added authentication setup (`AuthSetup`) applied to the pulse routes.
 
 ### Dependencies
 
 - Adopted Microsoft's `System.Linq.AsyncEnumerable` library for asynchronous streaming.
 - Realigned Table Storage and related package references in `Directory.Packages.props`.
 
----
+## [heatmaps-canvas] - 2025-06-16
 
-## [heatmaps-canvas] — 2025-06-16
-
-> Re-implemented the V2 dashboard heatmap on an HTML canvas for faster, more scalable rendering, with fixes for large datasets, tooltips, and UTC dates.
+> Re-implements the V2 dashboard heatmap on an HTML canvas, with fixes for large datasets, tooltips, and UTC dates.
 
 ### Added
 
-- Re-implemented the pulse history heatmap using HTML canvas rendering in the V2 Views dashboard, replacing the prior DOM-based approach for better performance and scalability.
-- Added a loading spinner while the heatmap data is being fetched and drawn.
+- Pulse history heatmap redrawn with HTML canvas in the V2 Views dashboard, replacing the earlier DOM-based approach.
+- Loading spinner while heatmap data is fetched and drawn.
 
 ### Fixed
 
 - Fixed a crash when computing min/max values over very large history arrays.
-- Corrected UTC date handling in the canvas heatmap so timestamps render accurately.
+- Fixed UTC date handling in the canvas heatmap so timestamps render correctly.
 - Fixed heatmap tooltip positioning when the view is scrolled.
 
 ### Performance
@@ -455,153 +423,141 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Upgraded backend NuGet packages via `Directory.Packages.props`.
 
----
+## [heatmaps] - 2025-06-03
 
-## [heatmaps] — 2025-06-03
-
-> Introduced heatmap visualizations in the V2 detail view for at-a-glance pulse history, with layout refinements.
+> Heatmap visualizations for the V2 detail view, with layout refinements.
 
 ### Added
 
-- Added heatmap visualizations to the V2 pulse detail view, rendering health history at a glance via a substantially expanded detail renderer and supporting styles.
+- Heatmap visualizations in the V2 pulse detail view, showing health history over time through a larger detail renderer and supporting styles.
 
 ### Changed
 
-- Reworked and refined the heatmap rendering and styling for clearer, more accurate visualization.
-- Set the page title to include the maintainer's name in the V2 header.
+- Reworked the heatmap rendering and styling.
+- Set the V2 header page title to include the maintainer's name.
 
 ### Fixed
 
-- Corrected the positioning of the filter dropdown in the V2 overview.
+- Fixed the filter dropdown position in the V2 overview.
 
----
+## [views-v2] - 2025-05-20
 
-## [views-v2] — 2025-05-20
-
-> Introduced offcanvas panels in the V2 frontend alongside tidied-up NuGet package management.
+> Offcanvas panels in the V2 frontend, plus tidied NuGet package management.
 
 ### Added
 
-- Added offcanvas slide-out panels to the V2 Views frontend, reworking the index page layout and detail rendering to surface pulse details in a dedicated panel.
+- Offcanvas slide-out panels in the V2 Views frontend. The index page layout and detail rendering now show pulse details in its own panel.
 
 ### Changed
 
-- Restructured the V2 index HTML and details/index JavaScript to support the new offcanvas-based detail view, with accompanying stylesheet adjustments.
+- Restructured the V2 index HTML and details/index JavaScript around the offcanvas detail view, with stylesheet adjustments.
 
 ### Dependencies
 
 - Reworked central NuGet package management in `Directory.Packages.props` and pruned `Directory.Build.props`.
 - Added a `nuget.config` to pin package sources.
 
----
+## [auth] - 2025-05-10
 
-## [auth] — 2025-05-10
-
-> Introduced optional OIDC authentication with reverse-proxy-aware request handling, alongside richer detail-view charts and linking.
+> Optional OIDC authentication and reverse-proxy-aware request handling, along with detail-view charts and linking.
 
 ### Added
 
-- Added optional OIDC authentication with cookie-based sessions, protecting badge, health, and pulse routes when enabled.
-- Added per-user telemetry capture on authorized requests.
-- Added chart overlays, multi-chart rendering improvements, and preparation for multiple charts on the detail view.
-- Added deep-linking support via additional URL parameters and the ability to center a specific bucket on the timeline.
-- Added a toast notification when loading of primary detail-view data fails.
+- Optional OIDC authentication with cookie-based sessions, protecting badge, health, and pulse routes when enabled.
+- Per-user telemetry capture on authorized requests.
+- Chart overlays, multi-chart rendering improvements, and groundwork for multiple charts on the detail view.
+- Deep-linking through extra URL parameters, and the ability to center a specific bucket on the timeline.
+- Toast notification when primary detail-view data fails to load.
 
 ### Changed
 
 - Promoted the new Views (v-next) project to the default frontend, replacing the previous default routing.
-- Configured forwarded-headers handling to run first and only when authorized, clearing known networks/proxies so PulseGuard works correctly behind a reverse proxy.
+- Forwarded-headers handling now runs first and only when authorized, with known networks and proxies cleared so PulseGuard works behind a reverse proxy.
 - Set explicit authentication cookie options and disabled view caching that interfered with OIDC.
 - Improved background hosted services (pulse store, webhooks, pulse execution) and refactored pulse check result handling.
-- Added cache-busting timestamps to static file references and tuned view caching.
+- Cache-busting timestamps on static file references, with tuned view caching.
 
 ### Fixed
 
-- Stopped logging append failures in the pulse store as errors.
+- Stopped logging pulse store append failures as errors.
 - Updated frontend fetch paths after the view routing swap.
 
----
+## [timedout] - 2025-04-16
 
-## [timedout] — 2025-04-16
-
-> Introduced a dedicated TimedOut pulse state and an asynchronous storage pipeline, alongside overview health filtering and numerous UI polish and logging improvements.
+> Separate TimedOut pulse state and an asynchronous storage pipeline, plus overview health filtering and logging improvements.
 
 ### Added
 
-- Introduced a distinct `TimedOut` pulse state so timeouts are surfaced separately instead of being lumped into Unhealthy, complete with its own clock icon, badge color, and state styling.
-- Added a health filter to the overview screen that lets operators narrow displayed pulses by health status, with groupings automatically expanding and collapsing as the filter changes.
-- Added an asynchronous pulse storage pipeline (`AsyncPulseStoreService` plus a dedicated hosted background service and Protobuf serialization) that offloads report and webhook-event persistence via a queue.
-- Added a volatility indicator to the pulse details view.
-- Added time fields to the pulse details and overview views.
+- A distinct `TimedOut` pulse state, shown separately from Unhealthy, with its own clock icon, badge color, and state styling.
+- Health filter on the overview screen to narrow pulses by health status. Groups expand and collapse as the filter changes.
+- Asynchronous pulse storage pipeline (`AsyncPulseStoreService`, a hosted background service, and Protobuf serialization) that queues report and webhook-event persistence.
+- Volatility indicator on the pulse details view.
+- Time fields on the pulse details and overview views.
 
 ### Changed
 
-- Refreshed the overview with improved color schemes and icons, and reordered state history so the newest state appears first.
-- Polished the UI with nicer status badges, Bootstrap icons, and improved toast colors in the log view.
-- Extended logging for health contracts with more robust enum parsing, and split `SocketException`s into their own log path.
-- Switched queue messages to use their creation time and corrected logging event IDs in the async store service.
+- New overview color schemes and icons, and state history now lists the newest state first.
+- Status badges, Bootstrap icons, and toast colors in the log view have been updated.
+- Health contract logging parses enums more defensively, and `SocketException`s are logged on their own path.
+- Queue messages use their creation time, and logging event IDs in the async store service are corrected.
 
 ### Fixed
 
-- Fixed missing measurements not rendering correctly on the details graph.
+- Fixed missing measurements not rendering on the details graph.
 - Fixed tooltip parsing (`title` vs. `data-bs-title`) and improved tooltip alignment and wrapping in the log view.
 - Fixed a boolean check in the `HealthCheck` pulse check.
 
 ### Dependencies
 
-- Upgraded packages in `Directory.Packages.props`, enabling Table Storage to download data using parallel requests for faster retrieval.
+- Upgraded packages in `Directory.Packages.props`, so Table Storage downloads data with parallel requests.
 
----
+## [archive] - 2025-04-04
 
-## [archive] — 2025-04-04
-
-> Introduced Protobuf-based archival of older pulse check results into consolidated Block Blobs, alongside percentile stats and quick range filtering in the frontend.
+> Protobuf archival of older pulse check results into consolidated Block Blobs, plus percentile stats and quick range filtering.
 
 ### Added
 
-- Added Protobuf-based archival of pulse check results, introducing a dedicated `ArchivedPulseCheckResult` entity and extending the blob serializer to persist archived data compactly.
-- Merged older pulse check results into a single Block Blob to consolidate historical data storage.
-- Added percentile statistics to the pulse detail view.
-- Added quick range filtering to the pulse detail view.
+- Protobuf-based archival of pulse check results, with an `ArchivedPulseCheckResult` entity and a blob serializer that stores archived data compactly.
+- Older pulse check results merged into a single Block Blob.
+- Percentile statistics on the pulse detail view.
+- Quick range filtering on the pulse detail view.
 
 ### Changed
 
 - Reworked V2 frontend theming and iconography across the index and detail views.
-- Serialized pulse states using invariant culture for consistent output.
-- Indented pulses rather than their names in the index view for clearer hierarchy.
-- Excluded view routes from the Scalar API documentation surface.
+- Pulse states are serialized with invariant culture.
+- Pulses are indented rather than their names in the index view.
+- View routes are excluded from the Scalar API documentation.
 
 ### Fixed
 
 - Fixed the partition key used for `PulseCheckResult` entities.
-- Prevented the badge and log button from wrapping in the detail view.
+- Stopped the badge and log button from wrapping in the detail view.
 
 ### Dependencies
 
 - Added Protobuf serialization package support for the new archival pipeline.
 
----
+## [dashboard] - 2025-03-28
 
-## [dashboard] — 2025-03-28
-
-> A new V2 dashboard frontend with interactive response-time charts, a log view, and time-range pickers, backed by two-week AppendBlob history and faster serialization.
+> A new V2 dashboard frontend with interactive response-time charts, a log view, and time-range pickers, plus two weeks of AppendBlob history and faster serialization.
 
 ### Added
 
-- Introduced the new `PulseGuard.Views.V2` frontend, split off from the experimental v-next views into its own project and wired up via a dedicated route.
-- Added interactive response-time and state charts to the pulse detail view, including zoom, ctrl-based panning, and configurable zoom limits.
-- Added a from/to date-range picker for scoping the detail charts to arbitrary time windows.
-- Added a log canvas view that renders per-pulse history and fills in missing data entries for gaps.
-- Added AppendBlob-backed persistence of the last two weeks of response times and states, with dedicated `Pulse`, `PulseCheckResult`, `PulseConfiguration`, and `Webhook` entities.
-- Added a loading spinner and a start-time display to the detail view.
-- Exposed API documentation via OpenAPI and Scalar.
-- Refreshed application branding with new icons and favicon.
+- New `PulseGuard.Views.V2` frontend, split off from the experimental v-next views into its own project and wired up via its own route.
+- Interactive response-time and state charts on the pulse detail view, with zoom, ctrl-based panning, and configurable zoom limits.
+- From/to date-range picker for scoping the detail charts to any time window.
+- Log canvas view that renders per-pulse history and fills in missing data entries for gaps.
+- AppendBlob persistence of the last two weeks of response times and states, with `Pulse`, `PulseCheckResult`, `PulseConfiguration`, and `Webhook` entities.
+- Loading spinner and a start-time display on the detail view.
+- API documentation exposed through OpenAPI and Scalar.
+- New application icons and favicon.
 
 ### Changed
 
-- Reworked layout and sizing for mobile responsiveness, including offcanvas width, pulse entry heights, scroll bars, and full-screen fill behavior.
-- Persisted request timeouts as their actual duration values instead of recording them as 0.
-- Added an extra bucket on state changes so transitions render more accurately in charts.
+- Layout and sizing reworked for mobile, including offcanvas width, pulse entry heights, scroll bars, and full-screen fill.
+- Request timeouts are persisted as their actual duration instead of 0.
+- Extra bucket on state changes, so transitions render more accurately in charts.
 
 ### Fixed
 
@@ -613,47 +569,43 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Performance
 
-- Switched blob deserialization to Span-based parsing instead of splitting strings, and applied broader serialization and general performance improvements.
-- Filtered pulses by Id before download to support partition/row-key logic not expressible via tags, reducing data pulled.
-- Reduced work by iterating pulses only once when processing state changes.
-- Applied chart data decimation to keep large time-series responsive.
+- Blob deserialization uses Span-based parsing instead of splitting strings, plus broader serialization improvements.
+- Pulses are filtered by Id before download, which supports partition/row-key logic that tags can't express and reduces data pulled.
+- Iterate pulses only once when processing state changes.
+- Chart data decimation keeps large time-series responsive.
 
 ### Dependencies
 
 - Bumped centrally managed package versions in `Directory.Packages.props` and added OpenAPI/Scalar packages.
 
----
+## [core] - 2025-03-05
 
-## [core] — 2025-03-05
-
-> Foundational release establishing the PulseGuard health-monitoring service — synthetic pulse checks, webhook delivery, Azure Table Storage persistence, and the initial web frontend.
+> Initial release of the PulseGuard health-monitoring service, with synthetic pulse checks, webhook delivery, Azure Table Storage persistence, and a first web frontend.
 
 ### Added
 
-- Introduced the core pulse-check engine with a pluggable `PulseCheckFactory` supporting `HealthApi`, `StatusCode`, `Json`, `Contains`, and `HealthCheck` endpoint checks.
-- Added a new `StatusApi` pulse check type for probing status-endpoint responses, with a dedicated `StatusApiResponse` model and serializer support.
-- Added hosted background services that periodically run pulse checks (`PulseHostedService`) and dispatch queued webhooks (`WebhookHostedService`).
-- Added webhook delivery via `WebhookService` with a `WebhookEvent` model for notifying external consumers of pulse results.
-- Added minimal-API routes for pulse data, health, and status badges (`PulseRoutes`, `HealthRoutes`, `BadgeRoutes`).
-- Persisted pulse state and reports to Azure Table Storage through `PulseContext` and `PulseStore`.
-- Added the Views frontend project with a dashboard index page, per-check detail views, and single/group chart pages plus supporting icons and assets.
-- Added the MagicConstants source generator project to generate constants at build time.
-- Included ARM deployment templates for Application Insights, hosting profile, and storage provisioning.
+- Core pulse-check engine with a pluggable `PulseCheckFactory`, supporting `HealthApi`, `StatusCode`, `Json`, `Contains`, and `HealthCheck` endpoint checks.
+- `StatusApi` pulse check type for probing status-endpoint responses, with a `StatusApiResponse` model and serializer support.
+- Hosted background services that run pulse checks (`PulseHostedService`) and dispatch queued webhooks (`WebhookHostedService`).
+- Webhook delivery through `WebhookService`, with a `WebhookEvent` model for notifying external consumers of pulse results.
+- Minimal-API routes for pulse data, health, and status badges (`PulseRoutes`, `HealthRoutes`, `BadgeRoutes`).
+- Pulse state and reports persisted to Azure Table Storage through `PulseContext` and `PulseStore`.
+- Views frontend project with a dashboard index page, per-check detail views, single and group chart pages, and supporting icons and assets.
+- MagicConstants source generator project, which generates constants at build time.
+- ARM deployment templates for Application Insights, hosting profile, and storage provisioning.
 
 ### Changed
 
-- Added HTTP response headers and enabled static-asset minification, with related MagicConstants generator enhancements.
-- Consolidated route registration into a shared Routes definition and streamlined Program startup.
+- Added HTTP response headers, enabled static-asset minification, and updated the MagicConstants generator.
+- Route registration consolidated into a shared Routes definition, and Program startup simplified.
 
 ### Performance
 
-- Maintained a duplicated copy of recent pulse records to speed up reads of recent history.
+- A duplicated copy of recent pulse records is kept to speed up reads of recent history.
 
 ### Dependencies
 
-- Upgraded NuGet packages and build configuration across multiple passes, including MagicConstants and Views project tooling updates.
-
----
+- Upgraded NuGet packages and build configuration across multiple passes, including MagicConstants and Views project tooling.
 
 [Unreleased]: https://github.com/LieselThuriot/PulseGuard/compare/views-v3...HEAD
 [views-v3]: https://github.com/LieselThuriot/PulseGuard/compare/credentialmanagement...views-v3
