@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="https://lieselthuriot.github.io/PulseGuard/pulseguard.svg" alt="PulseGuard" width="300" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://lieselthuriot.github.io/PulseGuard/pulseguard-wordmark-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://lieselthuriot.github.io/PulseGuard/pulseguard-wordmark-light.svg" />
+    <img src="https://lieselthuriot.github.io/PulseGuard/pulseguard-wordmark-dark.svg" alt="PulseGuard" width="420" />
+  </picture>
 </p>
-
-<h1 align="center">PulseGuard</h1>
 
 <p align="center">
   Self-hosted health monitoring, resource telemetry, and deployment tracking.<br />

@@ -1,8 +1,15 @@
 <nav class="navbar navbar-expand-lg sticky-top bg-body-tertiary">
   <div class="container-fluid">
     <a class="navbar-brand" routerLink="/">
-      <img src="img/pulseguard.svg" alt="Logo" width="30" height="30" class="d-inline-block align-text-top" />
-      <span class="navbar-brand-title">PulseGuard</span>
+      <span class="navbar-brand-title d-inline-block">
+        <img
+          [src]="theme.resolvedTheme() === 'light' ? 'img/pulseguard-wordmark-light.svg' : 'img/pulseguard-wordmark-dark.svg'"
+          alt="PulseGuard"
+          height="32"
+          width="152"
+          class="d-inline-block align-text-top"
+        />
+      </span>
     </a>
     <div class="d-flex flex-row align-items-center">
       <a routerLink="/overview" class="btn btn-outline-secondary me-2">
