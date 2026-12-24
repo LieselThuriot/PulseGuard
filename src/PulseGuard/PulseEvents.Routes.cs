@@ -84,4 +84,46 @@ public static partial class PulseEvents
 
     [LoggerMessage(EventId = 1027, Level = LogLevel.Information, Message = "Deleted Normal Configuration {Id}")]
     public static partial void DeletedNormalConfiguration(this ILogger logger, string id);
+
+    [LoggerMessage(EventId = 1028, Level = LogLevel.Warning, Message = "Error discovering Azure subscriptions")]
+    public static partial void ErrorDiscoveringAzureSubscriptions(this ILogger logger, Exception ex);
+
+    [LoggerMessage(EventId = 1029, Level = LogLevel.Warning, Message = "Error discovering Log Analytics workspaces for subscription {SubscriptionId}")]
+    public static partial void ErrorDiscoveringLogAnalyticsWorkspaces(this ILogger logger, Exception ex, string subscriptionId);
+
+    [LoggerMessage(EventId = 1030, Level = LogLevel.Warning, Message = "Azure Resource Manager returned HTTP {StatusCode} while discovering Log Analytics workspaces for subscription {SubscriptionId}")]
+    public static partial void ErrorDiscoveringLogAnalyticsWorkspacesStatusCode(this ILogger logger, string subscriptionId, int statusCode);
+
+    [LoggerMessage(EventId = 1031, Level = LogLevel.Warning, Message = "Error discovering applications for Log Analytics workspace {WorkspaceId}")]
+    public static partial void ErrorDiscoveringWorkspaceApplications(this ILogger logger, Exception ex, string workspaceId);
+
+    [LoggerMessage(EventId = 1032, Level = LogLevel.Warning, Message = "Error discovering Azure Web Apps for subscription {SubscriptionId}")]
+    public static partial void ErrorDiscoveringAzureWebApps(this ILogger logger, Exception ex, string subscriptionId);
+
+    [LoggerMessage(EventId = 1033, Level = LogLevel.Warning, Message = "Error discovering Azure DevOps {Resource} for {Organization}/{Project}")]
+    public static partial void ErrorDiscoveringDevOps(this ILogger logger, Exception ex, string resource, string organization, string project);
+
+    [LoggerMessage(EventId = 1034, Level = LogLevel.Warning, Message = "Azure DevOps returned HTTP {StatusCode} while discovering {Resource} for {Organization}/{Project}")]
+    public static partial void ErrorDiscoveringDevOpsStatusCode(this ILogger logger, string resource, string organization, string project, int statusCode);
+
+    [LoggerMessage(EventId = 1035, Level = LogLevel.Warning, Message = "Could not resolve the {CredentialType} credential for Azure DevOps discovery ({ErrorType})")]
+    public static partial void ErrorResolvingDevOpsCredential(this ILogger logger, string credentialType, string errorType);
+
+    [LoggerMessage(EventId = 1036, Level = LogLevel.Warning, Message = "Truncated Log Analytics workspace discovery for subscription {SubscriptionId} after reaching the maximum of {MaxPages} pages")]
+    public static partial void LogAnalyticsWorkspacesPagingTruncated(this ILogger logger, string subscriptionId, int maxPages);
+
+    [LoggerMessage(EventId = 1037, Level = LogLevel.Warning, Message = "Rejected disallowed ARM nextLink while discovering Log Analytics workspaces for subscription {SubscriptionId}")]
+    public static partial void LogAnalyticsWorkspacesRejectedNextLink(this ILogger logger, string subscriptionId);
+
+    [LoggerMessage(EventId = 1038, Level = LogLevel.Warning, Message = "Truncated Azure DevOps {Resource} discovery for {Organization}/{Project} after reaching the maximum of {MaxPages} pages")]
+    public static partial void DevOpsDiscoveryPagingTruncated(this ILogger logger, string resource, string organization, string project, int maxPages);
+
+    [LoggerMessage(EventId = 1039, Level = LogLevel.Information, Message = "Azure DevOps returned HTTP {StatusCode} for the {Resource} lookup; only known organizations are listed")]
+    public static partial void DevOpsOrganizationLookupStatusCode(this ILogger logger, string resource, int statusCode);
+
+    [LoggerMessage(EventId = 1040, Level = LogLevel.Warning, Message = "Azure DevOps organization lookup failed ({ErrorType}); only known organizations are listed")]
+    public static partial void DevOpsOrganizationLookupFailed(this ILogger logger, string errorType);
+
+    [LoggerMessage(EventId = 1041, Level = LogLevel.Warning, Message = "Azure DevOps returned a profile without a valid ID; only known organizations are listed")]
+    public static partial void DevOpsOrganizationLookupInvalidProfile(this ILogger logger);
 }

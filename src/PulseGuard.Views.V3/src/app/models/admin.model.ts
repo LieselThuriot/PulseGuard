@@ -171,3 +171,58 @@ export interface ApiKeyCreatedResponse {
   id: string;
   key: string;
 }
+
+export interface AzureSubscriptionOption {
+  subscriptionId: string;
+  displayName: string;
+}
+
+export interface LogAnalyticsWorkspaceOption {
+  workspaceId: string;
+  name: string;
+  resourceGroup: string;
+}
+
+export interface AzureWebAppOption {
+  name: string;
+  resourceGroup: string;
+  subscriptionId: string;
+}
+
+export interface DevOpsOrganizationDiscoveryRequest {
+  credential?: CredentialOverview;
+  headers?: Record<string, string>;
+}
+
+export interface DevOpsProjectsDiscoveryRequest {
+  organization: string;
+  credential?: CredentialOverview;
+  headers?: Record<string, string>;
+}
+
+export interface DevOpsDiscoveryRequest {
+  organization: string;
+  project: string;
+  credential?: CredentialOverview;
+  headers?: Record<string, string>;
+}
+
+export interface DevOpsOption {
+  id: number;
+  name: string;
+}
+
+export interface DevOpsDeploymentDiscoveryResult {
+  environments: DevOpsOption[];
+  buildDefinitions: DevOpsOption[];
+}
+
+export interface DevOpsReleaseDefinitionOption {
+  id: number;
+  name: string;
+  stages: string[];
+}
+
+export interface DevOpsReleaseDiscoveryResult {
+  releaseDefinitions: DevOpsReleaseDefinitionOption[];
+}

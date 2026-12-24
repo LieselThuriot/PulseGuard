@@ -1,0 +1,126 @@
+@let sample = resolved();
+@let def = sample.definition;
+@let payload = activePayload();
+
+<div class="card border">
+  <div class="card-header bg-body-secondary d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+    <div class="d-flex align-items-center gap-2">
+      <span class="badge {{ def.badgeClass }}">
+        <i class="bi {{ def.icon }} me-1" aria-hidden="true"></i>{{ def.title }}
+      </span>
+      <span class="fw-semibold small">Sample Response</span>
+    </div>
+    <button
+      type="button"
+      class="btn btn-sm btn-outline-secondary py-0 px-2"
+      (click)="toggleCollapsed()"
+      [attr.aria-expanded]="!collapsed()"
+    >
+      <i
+        class="bi"
+        [class.bi-chevron-down]="collapsed()"
+        [class.bi-chevron-up]="!collapsed()"
+        aria-hidden="true"
+      ></i>
+      <span class="ms-1">{{ collapsed() ? 'Show' : 'Hide' }}</span>
+    </button>
+  </div>
+
+  @if (!collapsed()) {
+    <div class="card-body py-2 px-3">
+      <p class="small mb-1">{{ def.summary }}</p>
+      <p class="small text-body-secondary mb-2">
+        <strong class="text-body">Pass rule:</strong> {{ def.passRule }}
+      </p>
+
+      @if (def.validStates?.length) {
+        <div class="d-flex flex-wrap align-items-center gap-1 mb-2">
+          <span class="small text-body-secondary me-1">Valid states:</span>
+          @for (state of def.validStates; track state) {
+            <span class="badge text-bg-secondary fw-normal">{{ state }}</span>
+          }
+        </div>
+      }
+
+      @if (sample.comparisonError) {
+        <div
+          class="alert alert-warning py-1 px-2 mb-2 small text-warning-emphasis d-flex align-items-center gap-2"
+          role="alert"
+        >
+          <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+          <span>{{ sample.comparisonError }}</span>
+        </div>
+      } @else if (sample.comparisonHint) {
+        <div class="small text-body-secondary mb-2 d-flex flex-wrap align-items-center gap-2">
+          @if (sample.usesCustomComparison) {
+            <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">
+              Using your Comparison Value
+            </span>
+          }
+          <span>{{ sample.comparisonHint }}</span>
+        </div>
+      }
+
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div class="btn-group btn-group-sm" role="group" aria-label="Sample response mode">
+          <button
+            type="button"
+            class="btn"
+            [class.btn-success]="mode() === 'healthy'"
+            [class.btn-outline-success]="mode() !== 'healthy'"
+            [attr.aria-pressed]="mode() === 'healthy'"
+            (click)="setMode('healthy')"
+          >
+            <i class="bi bi-check-circle me-1" aria-hidden="true"></i>Healthy
+          </button>
+          <button
+            type="button"
+            class="btn"
+            [class.btn-danger]="mode() === 'failing'"
+            [class.btn-outline-danger]="mode() !== 'failing'"
+            [attr.aria-pressed]="mode() === 'failing'"
+            (click)="setMode('failing')"
+          >
+            <i class="bi bi-x-circle me-1" aria-hidden="true"></i>Failing
+          </button>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2 flex-grow-1 justify-content-between justify-content-xxl-end">
+          <div class="d-flex flex-wrap align-items-center gap-1">
+            <span
+              class="badge"
+              [class.bg-success-subtle]="payload.statusCode >= 200 && payload.statusCode < 300"
+              [class.text-success-emphasis]="payload.statusCode >= 200 && payload.statusCode < 300"
+              [class.bg-danger-subtle]="payload.statusCode < 200 || payload.statusCode >= 300"
+              [class.text-danger-emphasis]="payload.statusCode < 200 || payload.statusCode >= 300"
+            >
+              HTTP {{ payload.statusCode }} {{ payload.statusText }}
+            </span>
+            <span class="badge bg-body-secondary text-body-secondary border">{{ payload.contentType }}</span>
+          </div>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary py-0 px-2 text-nowrap"
+            (click)="copyBody()"
+          >
+            <i
+              class="bi"
+              [class.bi-check2]="copied()"
+              [class.bi-clipboard]="!copied()"
+              aria-hidden="true"
+            ></i>
+            <span class="ms-1">{{ copied() ? 'Copied' : 'Copy' }}</span>
+          </button>
+        </div>
+      </div>
+
+      <pre class="sample-code mb-0 p-2 px-3 rounded bg-body-tertiary border"><code>{{ payload.body }}</code></pre>
+
+      @if (payload.note) {
+        <p class="small text-body-secondary mt-2 mb-0">
+          <i class="bi bi-info-circle me-1" aria-hidden="true"></i>{{ payload.note }}
+        </p>
+      }
+    </div>
+  }
+</div>

@@ -6,6 +6,9 @@ import {
   WebhookEntry, Webhook, UserEntry, CredentialEntry, CredentialOverview,
   OAuth2CredentialForm, BasicCredentialForm, ApiKeyCredentialForm,
   AdminApiKeyEntry, ApiKeyCreationRequest, ApiKeyCreatedResponse,
+  AzureSubscriptionOption, LogAnalyticsWorkspaceOption, AzureWebAppOption,
+  DevOpsOrganizationDiscoveryRequest, DevOpsProjectsDiscoveryRequest,
+  DevOpsDiscoveryRequest, DevOpsDeploymentDiscoveryResult, DevOpsReleaseDiscoveryResult,
 } from '../models/admin.model';
 
 @Injectable({ providedIn: 'root' })
@@ -175,5 +178,56 @@ export class AdminService {
 
   deleteAdminApiKey(id: string): Observable<void> {
     return this.http.delete<void>(`api/1.0/admin/api-keys/${encodeURIComponent(id)}`);
+  }
+
+  // Discovery
+  getAzureSubscriptions(): Observable<AzureSubscriptionOption[]> {
+    return this.http.get<AzureSubscriptionOption[]>('api/1.0/admin/discovery/azure/subscriptions');
+  }
+
+  getLogAnalyticsWorkspaces(subscriptionId: string): Observable<LogAnalyticsWorkspaceOption[]> {
+    return this.http.get<LogAnalyticsWorkspaceOption[]>(
+      `api/1.0/admin/discovery/azure/subscriptions/${encodeURIComponent(subscriptionId)}/workspaces`,
+    );
+  }
+
+  getWorkspaceApplications(workspaceId: string): Observable<string[]> {
+    return this.http.get<string[]>(
+      `api/1.0/admin/discovery/azure/workspaces/${encodeURIComponent(workspaceId)}/applications`,
+    );
+  }
+
+  getAzureWebApps(subscriptionId: string): Observable<AzureWebAppOption[]> {
+    return this.http.get<AzureWebAppOption[]>(
+      `api/1.0/admin/discovery/azure/subscriptions/${encodeURIComponent(subscriptionId)}/webapps`,
+    );
+  }
+
+  discoverDevOpsOrganizations(request: DevOpsOrganizationDiscoveryRequest): Observable<string[]> {
+    return this.http.post<string[]>(
+      'api/1.0/admin/discovery/devops/organizations',
+      request,
+    );
+  }
+
+  discoverDevOpsProjects(request: DevOpsProjectsDiscoveryRequest): Observable<string[]> {
+    return this.http.post<string[]>(
+      'api/1.0/admin/discovery/devops/projects',
+      request,
+    );
+  }
+
+  discoverDevOpsDeployments(request: DevOpsDiscoveryRequest): Observable<DevOpsDeploymentDiscoveryResult> {
+    return this.http.post<DevOpsDeploymentDiscoveryResult>(
+      'api/1.0/admin/discovery/devops/deployments',
+      request,
+    );
+  }
+
+  discoverDevOpsReleases(request: DevOpsDiscoveryRequest): Observable<DevOpsReleaseDiscoveryResult> {
+    return this.http.post<DevOpsReleaseDiscoveryResult>(
+      'api/1.0/admin/discovery/devops/releases',
+      request,
+    );
   }
 }

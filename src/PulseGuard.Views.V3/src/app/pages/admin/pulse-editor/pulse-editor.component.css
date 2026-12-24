@@ -1,0 +1,6 @@
+@media (min-width: 992px) {
+  .pulse-sample-sticky {
+    position: sticky;
+    top: 0;
+  }
+}

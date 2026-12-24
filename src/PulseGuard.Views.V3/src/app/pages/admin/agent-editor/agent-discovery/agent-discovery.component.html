@@ -1,0 +1,508 @@
+@if (isDiscoverable()) {
+  @let type = agentType();
+  @if (embedded()) {
+    <ng-container [ngTemplateOutlet]="discoveryContent" />
+  } @else {
+    <div class="card border">
+      <div class="card-header bg-body-secondary d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+        <div class="d-flex align-items-center gap-2">
+          <span class="badge text-bg-primary">
+            <i class="bi {{ badgeIcon() }} me-1" aria-hidden="true"></i>{{ badgeLabel() }}
+          </span>
+          <span class="fw-semibold small">
+            <i class="bi bi-search me-1" aria-hidden="true"></i>{{ headerTitle() }}
+          </span>
+        </div>
+        <button
+          type="button"
+          class="btn btn-sm btn-outline-secondary py-0 px-2"
+          (click)="toggleCollapsed()"
+          [attr.aria-expanded]="!collapsed()"
+        >
+          <i
+            class="bi"
+            [class.bi-chevron-down]="collapsed()"
+            [class.bi-chevron-up]="!collapsed()"
+            aria-hidden="true"
+          ></i>
+          <span class="ms-1">{{ collapsed() ? 'Show' : 'Hide' }}</span>
+        </button>
+      </div>
+
+      <div class="card-body py-2 px-3 bg-body-tertiary" [hidden]="collapsed()">
+        <ng-container [ngTemplateOutlet]="discoveryContent" />
+      </div>
+    </div>
+  }
+
+  <ng-template #discoveryContent>
+    @if (!embedded()) {
+      <p class="small text-body-secondary mb-2">
+        Browse and select resources below to fill in the configuration fields automatically. All fields remain editable manually.
+      </p>
+    }
+
+        @if (errorMessage(); as error) {
+          <div
+            class="alert alert-danger py-1 px-2 mb-2 small d-flex justify-content-between align-items-center gap-2"
+            role="alert"
+          >
+            <div class="d-flex align-items-center gap-2">
+              <i class="bi bi-exclamation-octagon-fill flex-shrink-0" aria-hidden="true"></i>
+              <span>{{ error }}</span>
+            </div>
+            <button
+              type="button"
+              class="btn-close discovery-alert-close"
+              aria-label="Dismiss error"
+              (click)="dismissError()"
+            ></button>
+          </div>
+        }
+
+        @if (type === AgentCheckType.LogAnalyticsWorkspace) {
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-primary"
+              [disabled]="loadingSubscriptions()"
+              (click)="loadSubscriptions()"
+            >
+              @if (loadingSubscriptions()) {
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+              } @else {
+                <i class="bi bi-cloud-download me-1" aria-hidden="true"></i>
+              }
+              {{ subscriptionsLoaded() ? 'Reload Subscriptions' : 'Load Subscriptions' }}
+            </button>
+
+            @if (trimmedWorkspaceId()) {
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                [disabled]="loadingApplications()"
+                (click)="loadAppsForCurrentWorkspace()"
+              >
+                @if (loadingApplications()) {
+                  <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                } @else {
+                  <i class="bi bi-app-indicator me-1" aria-hidden="true"></i>
+                }
+                Load Apps for Workspace
+              </button>
+            }
+          </div>
+
+          <div class="row g-2">
+            @if (subscriptionsLoaded()) {
+              <div class="col-md-4">
+                <label for="discovery-la-subscription" class="form-label small mb-1">Subscription</label>
+                <select
+                  id="discovery-la-subscription"
+                  class="form-select form-select-sm"
+                  [value]="selectedSubscriptionId()"
+                  (change)="onSubscriptionSelected($event)"
+                >
+                  <option value="">-- Select a subscription --</option>
+                  @for (sub of subscriptions(); track sub.subscriptionId) {
+                    <option
+                      [value]="sub.subscriptionId"
+                      [selected]="sub.subscriptionId === selectedSubscriptionId()"
+                    >
+                      {{ sub.displayName }} ({{ sub.subscriptionId }})
+                    </option>
+                  }
+                </select>
+              </div>
+            }
+
+            @if (loadingWorkspaces() || workspacesLoaded()) {
+              <div class="col-md-4">
+                <label for="discovery-la-workspace" class="form-label small mb-1">
+                  Log Analytics Workspace
+                  @if (loadingWorkspaces()) {
+                    <span class="spinner-border spinner-border-sm ms-1" aria-hidden="true"></span>
+                  }
+                </label>
+                <select
+                  id="discovery-la-workspace"
+                  class="form-select form-select-sm"
+                  [disabled]="loadingWorkspaces() || workspaces().length === 0"
+                  [value]="selectedWorkspaceId()"
+                  (change)="onWorkspaceSelected($event)"
+                >
+                  <option value="">
+                    {{ workspaces().length ? '-- Select a workspace --' : 'No workspaces found' }}
+                  </option>
+                  @for (ws of workspaces(); track ws.workspaceId) {
+                    <option [value]="ws.workspaceId" [selected]="ws.workspaceId === selectedWorkspaceId()">
+                      {{ ws.name }} ({{ ws.resourceGroup }})
+                    </option>
+                  }
+                </select>
+              </div>
+            }
+
+            @if (loadingApplications() || appsLoaded()) {
+              <div class="col-md-4">
+                <label for="discovery-la-app" class="form-label small mb-1">
+                  Application (AppRoleName)
+                  @if (loadingApplications()) {
+                    <span class="spinner-border spinner-border-sm ms-1" aria-hidden="true"></span>
+                  }
+                </label>
+                <select
+                  id="discovery-la-app"
+                  class="form-select form-select-sm"
+                  [disabled]="loadingApplications() || applications().length === 0"
+                  [value]="selectedApplication()"
+                  (change)="onApplicationSelected($event)"
+                >
+                  <option value="">
+                    {{ applications().length ? '-- Select an application --' : 'No applications found' }}
+                  </option>
+                  @for (app of applications(); track app) {
+                    <option [value]="app" [selected]="app === selectedApplication()">{{ app }}</option>
+                  }
+                </select>
+              </div>
+            }
+          </div>
+
+          @if (appsLoaded() && applications().length === 0) {
+            <p class="small text-body-secondary mt-2 mb-0">
+              <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+              No applications were reported in <code>AppPerformanceCounters</code> over the last 24 hours. You can still enter the Application Name manually.
+            </p>
+          }
+        }
+
+        @if (type === AgentCheckType.WebAppDeployment) {
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-primary"
+              [disabled]="loadingSubscriptions()"
+              (click)="loadSubscriptions()"
+            >
+              @if (loadingSubscriptions()) {
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+              } @else {
+                <i class="bi bi-cloud-download me-1" aria-hidden="true"></i>
+              }
+              {{ subscriptionsLoaded() ? 'Reload Subscriptions' : 'Load Subscriptions' }}
+            </button>
+
+            @if (trimmedSubscriptionId() && !subscriptionsLoaded()) {
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                [disabled]="loadingWebApps()"
+                (click)="loadWebAppsForCurrentSubscription()"
+              >
+                @if (loadingWebApps()) {
+                  <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                } @else {
+                  <i class="bi bi-globe me-1" aria-hidden="true"></i>
+                }
+                Load Web Apps for Subscription
+              </button>
+            }
+          </div>
+
+          <div class="row g-2">
+            @if (subscriptionsLoaded()) {
+              <div class="col-md-4">
+                <label for="discovery-wa-subscription" class="form-label small mb-1">Subscription</label>
+                <select
+                  id="discovery-wa-subscription"
+                  class="form-select form-select-sm"
+                  [value]="selectedSubscriptionId()"
+                  (change)="onSubscriptionSelected($event)"
+                >
+                  <option value="">-- Select a subscription --</option>
+                  @for (sub of subscriptions(); track sub.subscriptionId) {
+                    <option
+                      [value]="sub.subscriptionId"
+                      [selected]="sub.subscriptionId === selectedSubscriptionId()"
+                    >
+                      {{ sub.displayName }} ({{ sub.subscriptionId }})
+                    </option>
+                  }
+                </select>
+              </div>
+            }
+
+            @if (webAppsLoaded() && resourceGroups().length > 1) {
+              <div class="col-md-4">
+                <label for="discovery-wa-rg" class="form-label small mb-1">Resource Group Filter</label>
+                <select
+                  id="discovery-wa-rg"
+                  class="form-select form-select-sm"
+                  [value]="selectedResourceGroup()"
+                  (change)="onResourceGroupFilterChanged($event)"
+                >
+                  <option value="">All resource groups ({{ resourceGroups().length }})</option>
+                  @for (rg of resourceGroups(); track rg) {
+                    <option [value]="rg" [selected]="rg === selectedResourceGroup()">{{ rg }}</option>
+                  }
+                </select>
+              </div>
+            }
+
+            @if (loadingWebApps() || webAppsLoaded()) {
+              <div class="col-md-4">
+                <label for="discovery-wa-app" class="form-label small mb-1">
+                  Web App
+                  @if (loadingWebApps()) {
+                    <span class="spinner-border spinner-border-sm ms-1" aria-hidden="true"></span>
+                  }
+                </label>
+                <select
+                  id="discovery-wa-app"
+                  class="form-select form-select-sm"
+                  [disabled]="loadingWebApps() || filteredWebApps().length === 0"
+                  [value]="selectedWebAppKey()"
+                  (change)="onWebAppSelected($event)"
+                >
+                  <option value="">
+                    {{ filteredWebApps().length ? '-- Select a Web App --' : 'No Web Apps found' }}
+                  </option>
+                  @for (app of filteredWebApps(); track webAppKey(app)) {
+                    <option [value]="webAppKey(app)" [selected]="webAppKey(app) === selectedWebAppKey()">
+                      {{ app.name }} ({{ app.resourceGroup }})
+                    </option>
+                  }
+                </select>
+              </div>
+            }
+          </div>
+
+          @if (webAppsLoaded() && webApps().length === 0) {
+            <p class="small text-body-secondary mt-2 mb-0">
+              <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+              No Web Apps were found in this subscription.
+            </p>
+          }
+        }
+
+        @if (type === AgentCheckType.DevOpsDeployment || type === AgentCheckType.DevOpsRelease) {
+          @if (!hasDevOpsAuth()) {
+            <div class="alert alert-warning py-1 px-2 mb-2 small d-flex align-items-center gap-2" role="status">
+              <i class="bi bi-exclamation-triangle-fill flex-shrink-0" aria-hidden="true"></i>
+              <span>
+                No Credential or <code>Authorization</code> header is configured yet. Select a Credential or add an Authorization header to discover Azure DevOps projects and pipelines.
+              </span>
+            </div>
+          }
+
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-primary"
+              [disabled]="loadingDevOpsOrgs()"
+              (click)="loadDevOpsOrganizations()"
+            >
+              @if (loadingDevOpsOrgs()) {
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+              } @else {
+                <i class="bi bi-building me-1" aria-hidden="true"></i>
+              }
+              {{ devOpsOrgsLoaded() ? 'Reload Organizations' : 'Load Organizations' }}
+            </button>
+
+            @if (trimmedOrg() && !devOpsProjectsLoaded()) {
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                [disabled]="loadingDevOpsProjects()"
+                (click)="loadDevOpsProjects()"
+              >
+                @if (loadingDevOpsProjects()) {
+                  <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                } @else {
+                  <i class="bi bi-folder2-open me-1" aria-hidden="true"></i>
+                }
+                Load Projects
+              </button>
+            }
+
+            @if (canLoadDevOps() && type === AgentCheckType.DevOpsDeployment) {
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                [disabled]="loadingDevOps()"
+                (click)="loadDevOpsDeployments()"
+              >
+                @if (loadingDevOps()) {
+                  <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                } @else {
+                  <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i>
+                }
+                {{ devOpsDeploymentsLoaded() ? 'Reload Environments & Pipelines' : 'Load Environments & Pipelines' }}
+              </button>
+            }
+
+            @if (canLoadDevOps() && type === AgentCheckType.DevOpsRelease) {
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                [disabled]="loadingDevOps()"
+                (click)="loadDevOpsReleases()"
+              >
+                @if (loadingDevOps()) {
+                  <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                } @else {
+                  <i class="bi bi-rocket-takeoff me-1" aria-hidden="true"></i>
+                }
+                {{ devOpsReleasesLoaded() ? 'Reload Release Pipelines' : 'Load Release Pipelines' }}
+              </button>
+            }
+          </div>
+
+          @if (devOpsOrgsLoaded() || loadingDevOpsProjects() || devOpsProjectsLoaded()) {
+            <div class="row g-2 mb-2">
+              @if (devOpsOrgsLoaded()) {
+                <div class="col-md-6">
+                  <label for="discovery-devops-org" class="form-label small mb-1">Organization</label>
+                  <select
+                    id="discovery-devops-org"
+                    class="form-select form-select-sm"
+                    [disabled]="devOpsOrgs().length === 0"
+                    [value]="selectedDevOpsOrg()"
+                    (change)="onDevOpsOrgSelected($event)"
+                  >
+                    <option value="">
+                      {{ devOpsOrgs().length ? '-- Select an organization --' : 'No organizations found' }}
+                    </option>
+                    @for (org of devOpsOrgs(); track org) {
+                      <option [value]="org" [selected]="org === selectedDevOpsOrg()">{{ org }}</option>
+                    }
+                  </select>
+                </div>
+              }
+
+              @if (loadingDevOpsProjects() || devOpsProjectsLoaded()) {
+                <div class="col-md-6">
+                  <label for="discovery-devops-project" class="form-label small mb-1">
+                    Project
+                    @if (loadingDevOpsProjects()) {
+                      <span class="spinner-border spinner-border-sm ms-1" aria-hidden="true"></span>
+                    }
+                  </label>
+                  <select
+                    id="discovery-devops-project"
+                    class="form-select form-select-sm"
+                    [disabled]="loadingDevOpsProjects() || devOpsProjects().length === 0"
+                    [value]="selectedDevOpsProject()"
+                    (change)="onDevOpsProjectSelected($event)"
+                  >
+                    <option value="">
+                      {{ devOpsProjects().length ? '-- Select a project --' : 'No projects found' }}
+                    </option>
+                    @for (proj of devOpsProjects(); track proj) {
+                      <option [value]="proj" [selected]="proj === selectedDevOpsProject()">{{ proj }}</option>
+                    }
+                  </select>
+                </div>
+              }
+            </div>
+          }
+
+          @if (devOpsOrgsLoaded() && devOpsOrgs().length === 0) {
+            <p class="small text-body-secondary mb-2">
+              <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+              No Azure DevOps organizations were discovered. You can still enter an Organization manually and click <strong>Load Projects</strong>.
+            </p>
+          }
+
+          @if (type === AgentCheckType.DevOpsDeployment) {
+            @if (devOpsDeploymentsLoaded()) {
+              <div class="row g-2">
+                <div class="col-md-6">
+                  <label for="discovery-devops-env" class="form-label small mb-1">Environment</label>
+                  <select
+                    id="discovery-devops-env"
+                    class="form-select form-select-sm"
+                    [disabled]="devOpsEnvironments().length === 0"
+                    [value]="selectedEnvironmentId()"
+                    (change)="onEnvironmentSelected($event)"
+                  >
+                    <option value="">
+                      {{ devOpsEnvironments().length ? '-- Select an environment --' : 'No environments found' }}
+                    </option>
+                    @for (env of devOpsEnvironments(); track env.id) {
+                      <option [value]="env.id" [selected]="env.id.toString() === selectedEnvironmentId()">
+                        {{ env.name }} (#{{ env.id }})
+                      </option>
+                    }
+                  </select>
+                </div>
+                <div class="col-md-6">
+                  <label for="discovery-devops-build" class="form-label small mb-1">Build Pipeline</label>
+                  <select
+                    id="discovery-devops-build"
+                    class="form-select form-select-sm"
+                    [disabled]="devOpsBuildDefinitions().length === 0"
+                    [value]="selectedBuildDefinitionId()"
+                    (change)="onBuildDefinitionSelected($event)"
+                  >
+                    <option value="">
+                      {{ devOpsBuildDefinitions().length ? '-- Select a build pipeline --' : 'No build pipelines found' }}
+                    </option>
+                    @for (def of devOpsBuildDefinitions(); track def.id) {
+                      <option [value]="def.id" [selected]="def.id.toString() === selectedBuildDefinitionId()">
+                        {{ def.name }} (#{{ def.id }})
+                      </option>
+                    }
+                  </select>
+                </div>
+              </div>
+            }
+          }
+
+          @if (type === AgentCheckType.DevOpsRelease) {
+            @if (devOpsReleasesLoaded()) {
+              <div class="row g-2">
+                <div class="col-md-6">
+                  <label for="discovery-devops-release" class="form-label small mb-1">Release Pipeline</label>
+                  <select
+                    id="discovery-devops-release"
+                    class="form-select form-select-sm"
+                    [disabled]="devOpsReleaseDefinitions().length === 0"
+                    [value]="selectedReleaseDefinitionId()"
+                    (change)="onReleaseDefinitionSelected($event)"
+                  >
+                    <option value="">
+                      {{ devOpsReleaseDefinitions().length ? '-- Select a release pipeline --' : 'No release pipelines found' }}
+                    </option>
+                    @for (def of devOpsReleaseDefinitions(); track def.id) {
+                      <option [value]="def.id" [selected]="def.id.toString() === selectedReleaseDefinitionId()">
+                        {{ def.name }} (#{{ def.id }})
+                      </option>
+                    }
+                  </select>
+                </div>
+                <div class="col-md-6">
+                  <label for="discovery-devops-stage" class="form-label small mb-1">Stage</label>
+                  <select
+                    id="discovery-devops-stage"
+                    class="form-select form-select-sm"
+                    [disabled]="selectedReleaseStages().length === 0"
+                    [value]="selectedStage()"
+                    (change)="onStageSelected($event)"
+                  >
+                    <option value="">
+                      {{ selectedReleaseStages().length ? '-- Select a stage --' : 'Select a release pipeline first' }}
+                    </option>
+                    @for (stage of selectedReleaseStages(); track stage) {
+                      <option [value]="stage" [selected]="stage === selectedStage()">{{ stage }}</option>
+                    }
+                  </select>
+                </div>
+              </div>
+            }
+          }
+        }
+  </ng-template>
+}

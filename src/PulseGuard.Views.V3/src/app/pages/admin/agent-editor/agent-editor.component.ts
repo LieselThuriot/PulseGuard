@@ -6,10 +6,11 @@ import { PulseAgentConfiguration, AgentCheckType, CredentialOverview, PulseEntry
 import { NotificationService } from '../../../services/notification.service';
 import { LoadingSpinnerComponent } from '../../../components/loading-spinner/loading-spinner.component';
 import { HeaderEditorComponent } from '../../../components/header-editor/header-editor.component';
+import { AgentDiscoveryComponent } from './agent-discovery/agent-discovery.component';
 
 @Component({
   selector: 'app-agent-editor',
-  imports: [FormsModule, RouterLink, LoadingSpinnerComponent, HeaderEditorComponent],
+  imports: [FormsModule, RouterLink, LoadingSpinnerComponent, HeaderEditorComponent, AgentDiscoveryComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './agent-editor.component.html',
 })
@@ -45,9 +46,17 @@ export class AgentEditorComponent implements OnInit {
       case AgentCheckType.LogAnalyticsWorkspace: return 'Workspace ID';
       case AgentCheckType.WebAppDeployment: return 'Resource Group';
       case AgentCheckType.DevOpsDeployment:
-      case AgentCheckType.DevOpsRelease: return 'Project';
+      case AgentCheckType.DevOpsRelease: return 'Organization';
       default: return 'Location';
     }
+  });
+
+  readonly applicationNameLabel = computed(() => {
+    const type = this.config().type;
+    if (type === AgentCheckType.DevOpsDeployment || type === AgentCheckType.DevOpsRelease) {
+      return 'Project';
+    }
+    return 'Application Name';
   });
 
   readonly showApplicationName = computed(() =>
@@ -70,6 +79,120 @@ export class AgentEditorComponent implements OnInit {
   readonly showStageName = computed(() =>
     this.config().type === AgentCheckType.DevOpsRelease
   );
+  readonly isDevOpsType = computed(
+    () =>
+      this.config().type === AgentCheckType.DevOpsDeployment ||
+      this.config().type === AgentCheckType.DevOpsRelease,
+  );
+  readonly discoveryBadgeLabel = computed(() =>
+    this.isDevOpsType() ? 'Azure DevOps' : 'Azure',
+  );
+  readonly discoveryBadgeIcon = computed(() =>
+    this.isDevOpsType() ? 'bi-git' : 'bi-cloud',
+  );
+  readonly entryMode = signal<'discover' | 'manual'>('discover');
+
+  readonly showDiscovery = computed(() => {
+    const type = this.config().type;
+    return (
+      type === AgentCheckType.LogAnalyticsWorkspace ||
+      type === AgentCheckType.WebAppDeployment ||
+      type === AgentCheckType.DevOpsDeployment ||
+      type === AgentCheckType.DevOpsRelease
+    );
+  });
+
+  readonly canSubmit = computed(() => {
+    if (this.isCreate() && !this.selectedCheckId().trim()) {
+      return false;
+    }
+    const cfg = this.config();
+    const hasText = (value: string | undefined | null): boolean =>
+      Boolean(value && value.trim().length > 0);
+    const hasNumber = (value: number | undefined | null): boolean =>
+      value != null && (value as unknown) !== '' && !Number.isNaN(Number(value));
+
+    switch (cfg.type) {
+      case AgentCheckType.LogAnalyticsWorkspace:
+        return hasText(cfg.location) && hasText(cfg.applicationName);
+      case AgentCheckType.WebAppDeployment:
+        return (
+          hasText(cfg.subscriptionId) &&
+          hasText(cfg.location) &&
+          hasText(cfg.applicationName)
+        );
+      case AgentCheckType.DevOpsDeployment:
+        return (
+          hasText(cfg.location) &&
+          hasText(cfg.applicationName) &&
+          hasText(cfg.subscriptionId) &&
+          hasNumber(cfg.buildDefinitionId)
+        );
+      case AgentCheckType.DevOpsRelease:
+        return (
+          hasText(cfg.location) &&
+          hasText(cfg.applicationName) &&
+          hasText(cfg.subscriptionId) &&
+          hasText(cfg.stageName)
+        );
+      default:
+        return true;
+    }
+  });
+
+  readonly resolvedSummaryFields = computed(() => {
+    const cfg = this.config();
+    const items: { label: string; value: string }[] = [];
+    const add = (label: string, value: string | number | undefined | null): void => {
+      if (value != null && String(value).trim().length > 0) {
+        items.push({ label, value: String(value).trim() });
+      }
+    };
+
+    switch (cfg.type) {
+      case AgentCheckType.LogAnalyticsWorkspace:
+        add(this.locationLabel(), cfg.location);
+        add(this.applicationNameLabel(), cfg.applicationName);
+        break;
+      case AgentCheckType.WebAppDeployment:
+        add(this.subscriptionIdLabel(), cfg.subscriptionId);
+        add(this.locationLabel(), cfg.location);
+        add(this.applicationNameLabel(), cfg.applicationName);
+        break;
+      case AgentCheckType.DevOpsDeployment:
+        add(this.locationLabel(), cfg.location);
+        add(this.applicationNameLabel(), cfg.applicationName);
+        add(this.subscriptionIdLabel(), cfg.subscriptionId);
+        add('Build Definition ID', cfg.buildDefinitionId);
+        break;
+      case AgentCheckType.DevOpsRelease:
+        add(this.locationLabel(), cfg.location);
+        add(this.applicationNameLabel(), cfg.applicationName);
+        add(this.subscriptionIdLabel(), cfg.subscriptionId);
+        add('Stage Name', cfg.stageName);
+        break;
+    }
+
+    return items;
+  });
+  readonly locationPlaceholder = computed(() => {
+    switch (this.config().type) {
+      case AgentCheckType.ApplicationInsights:
+        return 'https://api.applicationinsights.io/v1/apps/{appId}/query';
+      case AgentCheckType.DevOpsDeployment:
+      case AgentCheckType.DevOpsRelease:
+        return 'e.g. my-org';
+      default:
+        return '';
+    }
+  });
+  readonly applicationNamePlaceholder = computed(() => {
+    const type = this.config().type;
+    if (type === AgentCheckType.DevOpsDeployment || type === AgentCheckType.DevOpsRelease) {
+      return 'e.g. my-project';
+    }
+    return '';
+  });
 
   readonly config = signal<Partial<PulseAgentConfiguration>>({
     group: '',
@@ -102,8 +225,10 @@ export class AgentEditorComponent implements OnInit {
 
     if (mode === 'create' || !id) {
       this.isCreate.set(true);
+      this.entryMode.set('discover');
       this.loading.set(false);
     } else {
+      this.entryMode.set('manual');
       this.routeId.set(id);
       this.configId = id;
       this.adminService.getAgentConfig(id, agentType).subscribe({
@@ -121,6 +246,10 @@ export class AgentEditorComponent implements OnInit {
   }
 
   save(): void {
+    if (!this.canSubmit()) {
+      return;
+    }
+
     this.saving.set(true);
     const data = this.config();
     const id = this.isCreate() ? this.selectedCheckId() : this.configId;
@@ -147,12 +276,21 @@ export class AgentEditorComponent implements OnInit {
       // Clear fields that may not apply to the new type
       this.config.update((c) => ({
         ...c,
+        location: '',
         applicationName: undefined,
         subscriptionId: undefined,
         buildDefinitionId: undefined,
         stageName: undefined,
       }));
     }
+  }
+
+  setEntryMode(mode: 'discover' | 'manual'): void {
+    this.entryMode.set(mode);
+  }
+
+  applyDiscoveredFields(patch: Partial<PulseAgentConfiguration>): void {
+    this.config.update((c) => ({ ...c, ...patch }));
   }
 
   selectCredential(id: string): void {

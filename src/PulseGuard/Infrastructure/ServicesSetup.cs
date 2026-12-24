@@ -26,6 +26,7 @@ internal static class ServicesSetup
 
         services.AddSingleton(sp => new ArmClient(sp.GetRequiredService<TokenCredential>()));
         services.AddSingleton(sp => new LogsQueryClient(sp.GetRequiredService<TokenCredential>()));
+        services.AddSingleton<AdminDiscoveryService>();
 
         services.AddSingleton<PulseEventService>();
         services.AddSingleton<IPulseEventService>(sp => sp.GetRequiredService<PulseEventService>());

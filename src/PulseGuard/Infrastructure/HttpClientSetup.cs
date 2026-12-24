@@ -97,6 +97,30 @@ internal static class HttpClientSetup
         services.AddHttpClient<AgentCheckFactory>(x => x.DefaultRequestHeaders.SetDefaultHeaders())
                 .ConfigurePrimaryHttpMessageHandler(CreateSocketsHttpHandler)
                 .AddResilienceHandler("agent-check-retry", ConfigureSocketRetry);
+
+        services.AddHttpClient(Services.AdminDiscoveryService.HttpClientName, x =>
+                {
+                    x.DefaultRequestHeaders.SetDefaultHeaders();
+                    x.Timeout = TimeSpan.FromSeconds(15);
+                })
+                .ConfigurePrimaryHttpMessageHandler(CreateSocketsHttpHandler)
+                .AddResilienceHandler("azure-discovery-retry", ConfigureSocketRetry);
+
+        // Redirects are not followed so credentials never reach another host, and cookies are disabled
+        // so a session established by one credential cannot authenticate a request made with another.
+        services.AddHttpClient(Services.AdminDiscoveryService.DevOpsHttpClientName, x =>
+                {
+                    x.DefaultRequestHeaders.SetDefaultHeaders();
+                    x.Timeout = TimeSpan.FromSeconds(15);
+                })
+                .ConfigurePrimaryHttpMessageHandler(static () =>
+                {
+                    SocketsHttpHandler handler = CreateSocketsHttpHandler();
+                    handler.AllowAutoRedirect = false;
+                    handler.UseCookies = false;
+                    return handler;
+                })
+                .AddResilienceHandler("devops-discovery-retry", ConfigureSocketRetry);
     }
 
     private static SocketsHttpHandler CreateSocketsHttpHandler() => new()

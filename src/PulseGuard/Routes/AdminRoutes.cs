@@ -37,6 +37,7 @@ public static class AdminRoutes
             AdminWebhookRoutes.Map(appGroup.MapGroup("webhooks").WithTags("Admin", "Webhooks"));
             AdminUserRoutes.Map(appGroup.MapGroup("users").WithTags("Admin", "Users"));
             AdminCredentialRoutes.Map(appGroup.MapGroup("credentials").WithTags("Admin", "Credentials"));
+            AdminDiscoveryRoutes.Map(appGroup.MapGroup("discovery").WithTags("Admin", "Discovery"));
             AdminApiKeyRoutes.Map(appGroup.MapGroup("api-keys").WithTags("Admin", "API Keys").RequireAuthorization(AuthSetup.ApiKeyPolicy));
         }
     }

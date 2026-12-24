@@ -322,4 +322,79 @@ describe('AdminService', () => {
       req.flush(null);
     });
   });
+
+  // ---------------------------------------------------------------------------
+  // Discovery
+  // ---------------------------------------------------------------------------
+  describe('Discovery', () => {
+    it('getAzureSubscriptions should GET the subscriptions endpoint', () => {
+      service.getAzureSubscriptions().subscribe();
+      const req = httpTesting.expectOne('api/1.0/admin/discovery/azure/subscriptions');
+      expect(req.request.method).toBe('GET');
+      req.flush([]);
+    });
+
+    it('getLogAnalyticsWorkspaces should GET workspaces with the encoded subscription ID', () => {
+      service.getLogAnalyticsWorkspaces('sub/1').subscribe();
+      const req = httpTesting.expectOne(
+        'api/1.0/admin/discovery/azure/subscriptions/sub%2F1/workspaces',
+      );
+      expect(req.request.method).toBe('GET');
+      req.flush([]);
+    });
+
+    it('getWorkspaceApplications should GET applications with the encoded workspace ID', () => {
+      service.getWorkspaceApplications('ws/1').subscribe();
+      const req = httpTesting.expectOne(
+        'api/1.0/admin/discovery/azure/workspaces/ws%2F1/applications',
+      );
+      expect(req.request.method).toBe('GET');
+      req.flush([]);
+    });
+
+    it('getAzureWebApps should GET web apps with the encoded subscription ID', () => {
+      service.getAzureWebApps('sub/1').subscribe();
+      const req = httpTesting.expectOne(
+        'api/1.0/admin/discovery/azure/subscriptions/sub%2F1/webapps',
+      );
+      expect(req.request.method).toBe('GET');
+      req.flush([]);
+    });
+
+    it('discoverDevOpsDeployments should POST the request body', () => {
+      const request = { organization: 'org', project: 'proj' };
+      service.discoverDevOpsDeployments(request).subscribe();
+      const req = httpTesting.expectOne('api/1.0/admin/discovery/devops/deployments');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual(request);
+      req.flush({ environments: [], buildDefinitions: [] });
+    });
+
+    it('discoverDevOpsReleases should POST the request body', () => {
+      const request = { organization: 'org', project: 'proj', headers: { Authorization: 'Bearer x' } };
+      service.discoverDevOpsReleases(request).subscribe();
+      const req = httpTesting.expectOne('api/1.0/admin/discovery/devops/releases');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual(request);
+      req.flush({ releaseDefinitions: [] });
+    });
+
+    it('discoverDevOpsOrganizations should POST the request body', () => {
+      const request = { headers: { Authorization: 'Bearer x' } };
+      service.discoverDevOpsOrganizations(request).subscribe();
+      const req = httpTesting.expectOne('api/1.0/admin/discovery/devops/organizations');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual(request);
+      req.flush(['org-a']);
+    });
+
+    it('discoverDevOpsProjects should POST the request body', () => {
+      const request = { organization: 'org', headers: { Authorization: 'Bearer x' } };
+      service.discoverDevOpsProjects(request).subscribe();
+      const req = httpTesting.expectOne('api/1.0/admin/discovery/devops/projects');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual(request);
+      req.flush(['proj-a']);
+    });
+  });
 });

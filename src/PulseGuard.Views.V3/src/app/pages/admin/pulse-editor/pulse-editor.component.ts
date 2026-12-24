@@ -6,12 +6,14 @@ import { PulseConfiguration, PulseCheckType, CredentialOverview } from '../../..
 import { NotificationService } from '../../../services/notification.service';
 import { LoadingSpinnerComponent } from '../../../components/loading-spinner/loading-spinner.component';
 import { HeaderEditorComponent } from '../../../components/header-editor/header-editor.component';
+import { PulseCheckSampleComponent } from './pulse-check-sample/pulse-check-sample.component';
 
 @Component({
   selector: 'app-pulse-editor',
-  imports: [FormsModule, RouterLink, LoadingSpinnerComponent, HeaderEditorComponent],
+  imports: [FormsModule, RouterLink, LoadingSpinnerComponent, HeaderEditorComponent, PulseCheckSampleComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './pulse-editor.component.html',
+  styleUrl: './pulse-editor.component.css',
 })
 export class PulseEditorComponent implements OnInit {
   readonly loading = signal(true);
@@ -20,6 +22,7 @@ export class PulseEditorComponent implements OnInit {
   readonly backTab = signal('pulse');
   readonly credentials = signal<CredentialOverview[]>([]);
   readonly pulseCheckTypes = Object.values(PulseCheckType);
+  readonly selectedType = computed(() => this.config().type ?? PulseCheckType.HealthApi);
   readonly showComparisonValue = computed(() =>
     this.config().type === PulseCheckType.Json || this.config().type === PulseCheckType.Contains
   );
