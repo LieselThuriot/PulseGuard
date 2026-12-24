@@ -94,19 +94,29 @@ if (!app.Environment.IsDevelopment())
 
 app.UseResponseCompression();
 
+string formAction = "'self'";
+if (authorized
+    && Uri.TryCreate(app.Configuration["Authentication:Authority"], UriKind.Absolute, out Uri? authorityUri)
+    && (authorityUri.Scheme is "https" or "http"))
+{
+    formAction = $"'self' {authorityUri.GetLeftPart(UriPartial.Authority)}";
+}
+
+string contentSecurityPolicy =
+    "default-src 'self'; " +
+    "script-src 'self' 'unsafe-inline'; " +
+    "style-src 'self' 'unsafe-inline'; " +
+    "font-src 'self'; " +
+    "img-src 'self' data:; " +
+    "connect-src 'self' ws: wss:; " +
+    "object-src 'none'; " +
+    "frame-ancestors 'none'; " +
+    "base-uri 'self'; " +
+    $"form-action {formAction}";
+
 app.Use((context, next) =>
 {
-    context.Response.Headers.ContentSecurityPolicy =
-        "default-src 'self'; " +
-        "script-src 'self' 'unsafe-inline'; " +
-        "style-src 'self' 'unsafe-inline'; " +
-        "font-src 'self'; " +
-        "img-src 'self' data:; " +
-        "connect-src 'self' ws: wss:; " +
-        "object-src 'none'; " +
-        "frame-ancestors 'none'; " +
-        "base-uri 'self'; " +
-        "form-action 'self'";
+    context.Response.Headers.ContentSecurityPolicy = contentSecurityPolicy;
 
     return next();
 });
