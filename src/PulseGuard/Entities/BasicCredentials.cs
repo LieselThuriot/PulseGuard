@@ -1,12 +1,11 @@
-﻿using TableStorage;
+﻿namespace PulseGuard.Entities;
 
-namespace PulseGuard.Entities;
-
-[TableSet(RowKey = nameof(Id))]
-public sealed partial class BasicCredentials
+public sealed class BasicCredentials : ExternalCredential
 {
-    public partial string Id { get; set; }
+    public const string Partition = "BasicCredentials";
 
-    public partial string? Username { get; set; }
-    public partial string Password { get; set; }
+    public string? Username { get; set; }
+    public string Password { get; set; } = "";
+
+    public BasicCredentials() => PartitionKey = Partition;
 }

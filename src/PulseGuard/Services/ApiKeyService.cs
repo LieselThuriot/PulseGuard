@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using PulseGuard.Entities;
 using System.Security.Cryptography;
@@ -5,8 +6,9 @@ using System.Text;
 
 namespace PulseGuard.Services;
 
-public sealed class ApiKeyService(PulseContext context, IMemoryCache cache, TimeProvider timeProvider)
+public sealed class ApiKeyService(IDbContextFactory<PulseDbContext> contextFactory, IMemoryCache cache, TimeProvider timeProvider)
 {
+    private readonly IDbContextFactory<PulseDbContext> _contextFactory = contextFactory;
     private static readonly TimeSpan s_cacheDuration = TimeSpan.FromMinutes(1);
 
     private readonly IMemoryCache _cache = cache;
@@ -39,7 +41,8 @@ public sealed class ApiKeyService(PulseContext context, IMemoryCache cache, Time
 
         if (!_cache.TryGetValue(cacheKey, out PulseApiKey? apiKey))
         {
-            apiKey = await context.Settings.FindPulseApiKeyAsync(keyHash, token);
+            await using PulseDbContext context = await _contextFactory.CreateDbContextAsync(token);
+            apiKey = await context.ApiKeys.FindAsync([PulseApiKey.Partition, keyHash], token);
 
             if (apiKey is null || !IsValid(apiKey))
             {

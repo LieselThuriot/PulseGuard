@@ -1,18 +1,16 @@
-﻿using TableStorage;
 
 namespace PulseGuard.Entities;
 
-[TableSet(PartitionKey = nameof(Id), RowKey = nameof(Secret))]
-public sealed partial class Webhook : IHaveCredentials
+public sealed class Webhook : IHaveCredentials
 {
-    public partial string Id { get; set; }
-    public partial string Secret { get; set; }
-    public partial string Group { get; set; }
-    public partial string Name { get; set; }
-    public partial string Location { get; set; }
-    public partial bool Enabled { get; set; }
-    public partial WebhookType Type { get; set; }
-    public partial string? AuthenticationId { get; set; }
+    public string Id { get; set; } = "";
+    public string Secret { get; set; } = "";
+    public string Group { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Location { get; set; } = "";
+    public bool Enabled { get; set; }
+    public WebhookType Type { get; set; }
+    public string? AuthenticationId { get; set; }
 }
 
 public enum WebhookType

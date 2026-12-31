@@ -1,23 +1,21 @@
-﻿using PulseGuard.Models;
-using TableStorage;
+using PulseGuard.Models;
 
 namespace PulseGuard.Entities;
 
-[TableSet(PartitionKey = nameof(Sqid), RowKey = nameof(Day))]
-public sealed partial class Heatmap
+public sealed class Heatmap
 {
-    public partial string Sqid { get; set; }
+    public string Sqid { get; set; } = "";
 
     /// <summary>
     /// Day in yyyyMMdd format
     /// </summary>
-    public partial string Day { get; set; }
+    public string Day { get; set; } = "";
 
-    public partial int Unknown { get; set; }
-    public partial int Healthy { get; set; }
-    public partial int Degraded { get; set; }
-    public partial int Unhealthy { get; set; }
-    public partial int TimedOut { get; set; }
+    public int Unknown { get; set; }
+    public int Healthy { get; set; }
+    public int Degraded { get; set; }
+    public int Unhealthy { get; set; }
+    public int TimedOut { get; set; }
 
     public void Increment(PulseStates state)
     {

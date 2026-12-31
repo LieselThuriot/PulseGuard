@@ -1,7 +1,7 @@
-﻿using Microsoft.Extensions.Options;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PulseGuard.Entities;
 using PulseGuard.Models;
-using TableStorage.Linq;
 
 namespace PulseGuard.Services.Hosted;
 
@@ -40,7 +40,7 @@ public sealed class PulseHostedService(IServiceProvider services, CheckJobQueue 
                     continue;
                 }
 
-                await ScheduleAsync(scope.ServiceProvider.GetRequiredService<PulseContext>(), TimeSpan.FromMinutes(interval), stoppingToken);
+                await ScheduleAsync(scope.ServiceProvider.GetRequiredService<IDbContextFactory<PulseDbContext>>(), TimeSpan.FromMinutes(interval), stoppingToken);
 
                 long tick = new DateTimeOffset(next).ToUnixTimeSeconds() / 60 / interval;
                 if (tick % options.CleaningInterval is 0)
@@ -55,8 +55,9 @@ public sealed class PulseHostedService(IServiceProvider services, CheckJobQueue 
         }
     }
 
-    private async Task ScheduleAsync(PulseContext context, TimeSpan timeToLive, CancellationToken token)
+    private async Task ScheduleAsync(IDbContextFactory<PulseDbContext> contextFactory, TimeSpan timeToLive, CancellationToken token)
     {
+        await using PulseDbContext context = await contextFactory.CreateDbContextAsync(token);
         var configurations = await context.Configurations.Where(c => c.Enabled).ToListAsync(token);
         var agentConfigurations = await context.AgentConfigurations.Where(c => c.Enabled).ToListAsync(token);
 

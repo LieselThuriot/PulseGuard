@@ -7,7 +7,7 @@ namespace PulseGuard.Checks.Implementations;
 
 internal sealed class JsonPulseCheck(HttpClient client, PulseConfiguration options, AuthHeader? authorization, ILogger<PulseCheck> logger) : PulseCheck(client, options, authorization)
 {
-    private static readonly JsonDocumentOptions LenientJsonOptions = new()
+    private static readonly JsonDocumentOptions s_lenientJsonOptions = new()
     {
         AllowTrailingCommas = true,
         CommentHandling = JsonCommentHandling.Skip
@@ -43,8 +43,8 @@ internal sealed class JsonPulseCheck(HttpClient client, PulseConfiguration optio
 
         try
         {
-            using JsonDocument subsetDocument = JsonDocument.Parse(subsetJson, LenientJsonOptions);
-            using JsonDocument fullDocument = JsonDocument.Parse(fullJson, LenientJsonOptions);
+            using JsonDocument subsetDocument = JsonDocument.Parse(subsetJson, s_lenientJsonOptions);
+            using JsonDocument fullDocument = JsonDocument.Parse(fullJson, s_lenientJsonOptions);
 
             if (subsetDocument.RootElement.ValueKind is not JsonValueKind.Object
                 || fullDocument.RootElement.ValueKind is not JsonValueKind.Object)

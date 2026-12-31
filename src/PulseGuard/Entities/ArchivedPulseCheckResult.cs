@@ -1,24 +1,24 @@
-﻿using ProtoBuf;
-using TableStorage;
+﻿using System.ComponentModel.DataAnnotations.Schema;
+using ProtoBuf;
 
 namespace PulseGuard.Entities;
 
 [ProtoContract]
-[TableSet(PartitionKey = nameof(Year), RowKey = nameof(Sqid), SupportBlobs = true, DisableTables = true)]
-public sealed partial class ArchivedPulseCheckResult
+public sealed class ArchivedPulseCheckResult
 {
     [ProtoMember(1)]
-    public partial string Year { get; set; }
+    public string Year { get; set; } = "";
 
     [ProtoMember(2)]
-    public partial string Sqid { get; set; }
+    public string Sqid { get; set; } = "";
 
     [ProtoMember(3)]
-    public partial string Group { get; set; }
+    public string Group { get; set; } = "";
 
     [ProtoMember(4)]
-    public partial string Name { get; set; }
+    public string Name { get; set; } = "";
 
+    [NotMapped]
     [ProtoMember(5, DataFormat = DataFormat.Group)]
-    public partial PulseCheckResultDetails Items { get; set; }
+    public PulseCheckResultDetails Items { get; set; } = [];
 }

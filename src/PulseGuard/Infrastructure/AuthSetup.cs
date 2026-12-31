@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using PulseGuard.Entities;
@@ -125,8 +126,8 @@ internal static class AuthSetup
 
                                 async Task Enrich()
                                 {
-                                    PulseContext db = ctx.HttpContext.RequestServices.GetRequiredService<PulseContext>();
-                                    User? user = await db.Settings.FindUserAsync(identity.Name);
+                                    PulseDbContext db = ctx.HttpContext.RequestServices.GetRequiredService<PulseDbContext>();
+                                    User? user = await db.Users.FindAsync([User.Partition, identity.Name]);
 
                                     if (user is null)
                                     {
@@ -144,7 +145,26 @@ internal static class AuthSetup
                                         {
                                             UserId = identity.Name,
                                             Nickname = nickname.Length is 0 ? null : nickname,
+                                            LastVisited = DateTimeOffset.UtcNow
                                         };
+
+                                        db.Users.Add(user);
+                                        try
+                                        {
+                                            await db.SaveChangesAsync(ctx.HttpContext.RequestAborted);
+                                            return;
+                                        }
+                                        catch (DbUpdateException ex) when (ex.InnerException is Azure.RequestFailedException { Status: 409 })
+                                        {
+                                            db.ChangeTracker.Clear();
+                                        }
+                                        catch (Azure.RequestFailedException ex) when (ex.Status is 409)
+                                        {
+                                            db.ChangeTracker.Clear();
+                                        }
+
+                                        user = await db.Users.FindAsync([User.Partition, identity.Name], ctx.HttpContext.RequestAborted) ?? new User { UserId = identity.Name };
+                                        identity.AddClaims(user.GetRoles().Select(r => new Claim(identity.RoleClaimType, r)));
                                     }
                                     else
                                     {
@@ -152,7 +172,9 @@ internal static class AuthSetup
                                     }
 
                                     user.LastVisited = DateTimeOffset.UtcNow;
-                                    await db.Settings.UpsertEntityAsync(user, Azure.Data.Tables.TableUpdateMode.Merge);
+                                    db.Attach(user);
+                                    db.Entry(user).Property(x => x.LastVisited).IsModified = true;
+                                    await db.SaveChangesAsync(ctx.HttpContext.RequestAborted);
                                 }
                             }
 

@@ -1,17 +1,15 @@
-﻿using TableStorage;
 
 namespace PulseGuard.Entities;
 
-[TableSet(PartitionKey = nameof(Sqid), RowKey = nameof(ContinuationToken))]
-public sealed partial class DeploymentResult
+public sealed class DeploymentResult
 {
-    public partial string Sqid { set; get; }
-    public partial string ContinuationToken { set; get; }
-    public partial DateTimeOffset Start { get; set; }
-    public partial DateTimeOffset? End { get; set; }
-    public partial string Status { get; set; }
-    public partial string? Author { get; set; }
-    public partial string? Type { get; set; }
-    public partial string? CommitId { get; set; }
-    public partial string? BuildNumber { get; set; }
+    public string Sqid { set; get; } = "";
+    public string ContinuationToken { set; get; } = "";
+    public DateTimeOffset Start { get; set; }
+    public DateTimeOffset? End { get; set; }
+    public string Status { get; set; } = "";
+    public string? Author { get; set; }
+    public string? Type { get; set; }
+    public string? CommitId { get; set; }
+    public string? BuildNumber { get; set; }
 }

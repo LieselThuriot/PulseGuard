@@ -1,19 +1,17 @@
-﻿using PulseGuard.Models;
-using TableStorage;
+using PulseGuard.Models;
 
 namespace PulseGuard.Entities;
 
-[TableSet(PartitionKey = nameof(Sqid), RowKey = nameof(ContinuationToken))]
-public sealed partial class Pulse
+public sealed class Pulse
 {
-    public partial string Sqid { set; get; }
-    public partial string ContinuationToken { set; get; }
-    public partial string Message { get; set; }
-    public partial string? Error { get; set; }
-    public partial PulseStates State { get; set; }
-    public partial DateTimeOffset CreationTimestamp { get; set; }
-    public partial DateTimeOffset LastUpdatedTimestamp { get; set; }
-    public partial long? LastElapsedMilliseconds { get; set; }
+    public string Sqid { set; get; } = "";
+    public string ContinuationToken { set; get; } = "";
+    public string Message { get; set; } = "";
+    public string? Error { get; set; }
+    public PulseStates State { get; set; }
+    public DateTimeOffset CreationTimestamp { get; set; }
+    public DateTimeOffset LastUpdatedTimestamp { get; set; }
+    public long? LastElapsedMilliseconds { get; set; }
 
     public static Pulse From(PulseReport report, DateTimeOffset executionTime)
     {
@@ -25,7 +23,6 @@ public sealed partial class Pulse
             State = report.State,
             Message = report.Message,
             Error = report.Error,
-            Timestamp = timestamp,
             LastUpdatedTimestamp = timestamp,
             CreationTimestamp = timestamp
         };

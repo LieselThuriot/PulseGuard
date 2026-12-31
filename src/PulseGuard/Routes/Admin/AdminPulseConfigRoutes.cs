@@ -5,8 +5,7 @@ using PulseGuard.Checks;
 using PulseGuard.Entities;
 using PulseGuard.Models.Admin;
 using PulseGuard.Services;
-using TableStorage;
-using TableStorage.Linq;
+using Microsoft.EntityFrameworkCore;
 
 namespace PulseGuard.Routes.Admin;
 
@@ -14,7 +13,7 @@ internal sealed class AdminPulseConfigRoutes
 {
     internal static void Map(RouteGroupBuilder builder)
     {
-        builder.MapGet("{id}", static async Task<Results<Ok<PulseCreationRequest>, NotFound>> (string id, PulseContext context, CancellationToken token) =>
+        builder.MapGet("{id}", static async Task<Results<Ok<PulseCreationRequest>, NotFound>> (string id, PulseDbContext context, CancellationToken token) =>
         {
             var configuration = await context.Configurations.Where(x => x.Sqid == id).FirstOrDefaultAsync(token);
 
@@ -41,7 +40,7 @@ internal sealed class AdminPulseConfigRoutes
             });
         });
 
-        builder.MapPost("", static async Task<Results<Created, BadRequest<string>, Conflict>> (PulseCreationRequest request, IdService idService, PulseContext context, ILogger<AdminPulseConfigRoutes> logger, CancellationToken token) =>
+        builder.MapPost("", static async Task<Results<Created, BadRequest<string>, Conflict>> (PulseCreationRequest request, IdService idService, PulseDbContext context, ILogger<AdminPulseConfigRoutes> logger, CancellationToken token) =>
         {
             if (request.Type is PulseCheckType.Json or PulseCheckType.Contains && string.IsNullOrWhiteSpace(request.ComparisonValue))
             {
@@ -73,19 +72,20 @@ internal sealed class AdminPulseConfigRoutes
 
             try
             {
-                await context.Configurations.AddEntityAsync(config, token);
+                context.Configurations.Add(config);
+                await context.SaveChangesAsync(token);
 
                 logger.CreatedNormalConfiguration(sqid, request.Type.ToString());
                 return TypedResults.Created();
             }
-            catch (RequestFailedException ex) when (AdminRouteHelpers.IsStorageConflict(ex))
+            catch (Exception ex) when (AdminRouteHelpers.IsStorageConflict(ex))
             {
                 logger.ErrorCreatingNormalConfiguration(ex);
                 return TypedResults.Conflict();
             }
         });
 
-        builder.MapPut("{id}", static async Task<Results<NoContent, BadRequest<string>, NotFound, Conflict>> (string id, PulseCreationRequest request, PulseContext context, ILogger<AdminPulseConfigRoutes> logger, CancellationToken token) =>
+        builder.MapPut("{id}", static async Task<Results<NoContent, BadRequest<string>, NotFound, Conflict>> (string id, PulseCreationRequest request, PulseDbContext context, ILogger<AdminPulseConfigRoutes> logger, CancellationToken token) =>
         {
             if (request.Type is PulseCheckType.Json or PulseCheckType.Contains && string.IsNullOrWhiteSpace(request.ComparisonValue))
             {
@@ -116,23 +116,24 @@ internal sealed class AdminPulseConfigRoutes
 
             try
             {
-                await context.Configurations.UpdateEntityAsync(config, ETag.All, TableUpdateMode.Replace, token);
+                context.Configurations.Update(config);
+                await context.SaveChangesAsync(token);
 
                 logger.UpdatedNormalConfiguration(id, request.Type.ToString());
                 return TypedResults.NoContent();
             }
-            catch (RequestFailedException ex) when (AdminRouteHelpers.IsStorageNotFound(ex))
+            catch (Exception ex) when (AdminRouteHelpers.IsStorageNotFound(ex))
             {
                 return TypedResults.NotFound();
             }
-            catch (RequestFailedException ex) when (AdminRouteHelpers.IsStorageConflict(ex))
+            catch (Exception ex) when (AdminRouteHelpers.IsStorageConflict(ex))
             {
                 logger.ErrorUpdatingNormalConfiguration(ex, id, request.Type.ToString());
                 return TypedResults.Conflict();
             }
         });
 
-        builder.MapPut("{id}/{enabled}", static async Task<Results<NoContent, NotFound, Conflict>> (string id, bool enabled, PulseContext context, ILogger<AdminPulseConfigRoutes> logger, CancellationToken token) =>
+        builder.MapPut("{id}/{enabled}", static async Task<Results<NoContent, NotFound, Conflict>> (string id, bool enabled, PulseDbContext context, ILogger<AdminPulseConfigRoutes> logger, CancellationToken token) =>
         {
             var config = await context.Configurations.FirstOrDefaultAsync(x => x.Sqid == id, token);
             if (config is null)
@@ -144,23 +145,24 @@ internal sealed class AdminPulseConfigRoutes
 
             try
             {
-                await context.Configurations.UpdateEntityAsync(config, token);
+                context.Configurations.Update(config);
+                await context.SaveChangesAsync(token);
 
                 logger.UpdatedNormalConfigurationEnabled(id, enabled);
                 return TypedResults.NoContent();
             }
-            catch (RequestFailedException ex) when (AdminRouteHelpers.IsStorageNotFound(ex))
+            catch (Exception ex) when (AdminRouteHelpers.IsStorageNotFound(ex))
             {
                 return TypedResults.NotFound();
             }
-            catch (RequestFailedException ex) when (AdminRouteHelpers.IsStorageConflict(ex))
+            catch (Exception ex) when (AdminRouteHelpers.IsStorageConflict(ex))
             {
                 logger.ErrorUpdatingNormalConfigurationEnabled(ex, id, enabled);
                 return TypedResults.Conflict();
             }
         });
 
-        builder.MapDelete("{id}", static async Task<Results<NoContent, NotFound>> (string id, PulseContext context, ILogger<AdminPulseConfigRoutes> logger, CancellationToken token) =>
+        builder.MapDelete("{id}", static async Task<Results<NoContent, NotFound>> (string id, PulseDbContext context, ILogger<AdminPulseConfigRoutes> logger, CancellationToken token) =>
         {
             var configuration = await context.Configurations.Where(x => x.Sqid == id).FirstOrDefaultAsync(token);
 
@@ -169,14 +171,15 @@ internal sealed class AdminPulseConfigRoutes
                 return TypedResults.NotFound();
             }
 
-            await context.Configurations.DeleteEntityAsync(configuration, token);
+            context.Configurations.Remove(configuration);
+            await context.SaveChangesAsync(token);
 
             logger.DeletedNormalConfiguration(id);
             return TypedResults.NoContent();
         });
     }
 
-    private static async Task<string> GenerateSqidAsync(IdService idService, PulseContext context, ILogger logger, string group, string name, CancellationToken token)
+    private static async Task<string> GenerateSqidAsync(IdService idService, PulseDbContext context, ILogger logger, string group, string name, CancellationToken token)
     {
         string id = idService.GetSqid(group, name);
 
@@ -185,17 +188,25 @@ internal sealed class AdminPulseConfigRoutes
         {
             try
             {
-                await context.Settings.AddEntityAsync(new UniqueIdentifier()
+                context.UniqueIdentifiers.Add(new UniqueIdentifier()
                 {
                     Id = id,
                     Group = group,
                     Name = name
-                }, token);
+                });
+                await context.SaveChangesAsync(token);
 
                 return id;
             }
-            catch (RequestFailedException ex) when (AdminRouteHelpers.IsStorageConflict(ex) && ++attempt <= 11)
+            catch (DbUpdateException ex) when (ex.InnerException is RequestFailedException { Status: 409 } && ++attempt <= 11)
             {
+                context.ChangeTracker.Clear();
+                logger.SqidAlreadyExists(ex, id, attempt);
+                id = idService.GetRandomSqid();
+            }
+            catch (RequestFailedException ex) when (ex.Status is 409 && ++attempt <= 11)
+            {
+                context.ChangeTracker.Clear();
                 logger.SqidAlreadyExists(ex, id, attempt);
                 id = idService.GetRandomSqid();
             }

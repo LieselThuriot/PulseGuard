@@ -1,11 +1,11 @@
-using TableStorage;
-
 namespace PulseGuard.Entities;
 
-[TableSet(RowKey = nameof(Name))]
-public sealed partial class IntervalClaim
+public sealed class IntervalClaim
 {
-    public partial string Name { get; set; }
+    public const string Partition = "IntervalClaim";
 
-    public partial DateTimeOffset Interval { get; set; }
+    public string PartitionKey { get; set; } = Partition;
+    public string Name { get; set; } = "";
+    public DateTimeOffset Interval { get; set; }
+    public string? ETag { get; set; }
 }

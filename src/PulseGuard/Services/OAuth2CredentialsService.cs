@@ -1,13 +1,14 @@
-﻿using PulseGuard.Entities;
+﻿using Microsoft.EntityFrameworkCore;
+using PulseGuard.Entities;
 using PulseGuard.Models;
 using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 
 namespace PulseGuard.Services;
 
-public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFactory httpClientFactory, EncryptionService encryptionService, TimeProvider timeProvider) : IDisposable
+public sealed class OAuth2CredentialsService(IDbContextFactory<PulseDbContext> contextFactory, IHttpClientFactory httpClientFactory, EncryptionService encryptionService, TimeProvider timeProvider) : IDisposable
 {
-    private readonly PulseContext _context = context;
+    private readonly IDbContextFactory<PulseDbContext> _contextFactory = contextFactory;
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
     private readonly EncryptionService _encryptionService = encryptionService;
     private readonly TimeProvider _timeProvider = timeProvider;
@@ -15,8 +16,9 @@ public sealed class OAuth2CredentialsService(PulseContext context, IHttpClientFa
 
     public async Task<ApiAccessToken> GetAsync(string id, CancellationToken token)
     {
-        var clientCredentials = await _context.Credentials.FindOAuth2CredentialsAsync(id, token)
-                                    ?? throw new InvalidOperationException($"Client credentials with id '{id}' not found");
+        await using PulseDbContext context = await _contextFactory.CreateDbContextAsync(token);
+        OAuth2Credentials clientCredentials = await context.OAuth2Credentials.FindAsync([OAuth2Credentials.Partition, id], token)
+                                             ?? throw new InvalidOperationException($"Client credentials with id '{id}' not found");
 
         clientCredentials.ClientSecret = _encryptionService.Decrypt(clientCredentials.ClientSecret);
         var client = _clients.GetOrAdd(clientCredentials, _ => new TokenRequestClient(_httpClientFactory, clientCredentials, _timeProvider));

@@ -2,9 +2,12 @@ using Azure.Core;
 using Azure.Data.Tables;
 using Azure.Storage.Blobs;
 using Azure.Storage.Queues;
+using Microsoft.EntityFrameworkCore;
 using PulseGuard.Entities;
 using PulseGuard.Entities.Serializers;
 using TableStorage;
+using TableStorage.Blobs.EntityFrameworkCore;
+using TableStorage.EntityFrameworkCore;
 
 namespace PulseGuard.Infrastructure;
 
@@ -14,35 +17,44 @@ internal static class StorageSetup
 
     public static void AddPulseStorage(this IServiceCollection services, IConfiguration configuration, TokenCredential credential, CreateIfNotExistsMode createIfNotExists)
     {
-        Action<TableOptions> configureTables = x =>
-        {
-            x.CreateTableIfNotExists = createIfNotExists;
-            x.EnableFluentCompilationAtRuntime();
-        };
-
-        Action<BlobOptions> configureBlobs = x =>
-        {
-            x.CreateContainerIfNotExists = createIfNotExists;
-            x.Serializer = new PulseBlobSerializer();
-            x.EnableCompilationAtRuntime();
-        };
-
         string? accountName = configuration[StoreName];
         if (!string.IsNullOrWhiteSpace(accountName))
         {
-            services.AddSingleton(new TableServiceClient(GetServiceUri(accountName, "table"), credential));
-            services.AddSingleton(new BlobServiceClient(GetServiceUri(accountName, "blob"), credential));
-            services.AddSingleton(new QueueServiceClient(GetServiceUri(accountName, "queue"), credential));
+            TableServiceClient tableClient = new(GetServiceUri(accountName, "table"), credential);
+            BlobServiceClient blobClient = new(GetServiceUri(accountName, "blob"), credential);
 
-            services.AddPulseContext(configureTables, configureBlobs);
+            services.AddSingleton(tableClient);
+            services.AddSingleton(blobClient);
+            services.AddSingleton(new QueueServiceClient(GetServiceUri(accountName, "queue"), credential));
+            AddDbContext(services, tableClient, blobClient, createIfNotExists);
             return;
         }
 
         string connectionString = configuration.GetConnectionString(StoreName) ?? throw new InvalidOperationException($"Either the '{StoreName}' setting or the '{StoreName}' connection string must be provided.");
+        TableServiceClient connectionTableClient = new(connectionString);
+        BlobServiceClient connectionBlobClient = new(connectionString);
 
+        services.AddSingleton(connectionTableClient);
+        services.AddSingleton(connectionBlobClient);
         services.AddSingleton(new QueueServiceClient(connectionString));
-        services.AddPulseContext(connectionString, configureTables, configureBlobs);
+        AddDbContext(services, connectionTableClient, connectionBlobClient, createIfNotExists);
     }
+
+    private static void AddDbContext(IServiceCollection services, TableServiceClient tableClient, BlobServiceClient blobClient, CreateIfNotExistsMode createMode)
+    {
+        services.AddDbContextFactory<PulseDbContext>(options => options.UsePulseStorage(tableClient, blobClient, createMode));
+        services.AddScoped(serviceProvider => serviceProvider.GetRequiredService<IDbContextFactory<PulseDbContext>>().CreateDbContext());
+    }
+
+    internal static DbContextOptionsBuilder UsePulseStorage(this DbContextOptionsBuilder options, TableServiceClient tableClient, BlobServiceClient blobClient, CreateIfNotExistsMode createMode)
+        => options
+            .UseTableStorage(tableClient, tables => tables.CreateTableIfNotExists = createMode)
+            .UseBlobStorage(blobClient, blobs =>
+            {
+                blobs.CreateContainerIfNotExists = createMode;
+                blobs.Serializer = new PulseBlobSerializer();
+            })
+            .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
 
     private static Uri GetServiceUri(string accountName, string service) => new($"https://{accountName}.{service}.core.windows.net");
 }

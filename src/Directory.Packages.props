@@ -30,21 +30,21 @@
     <PackageVersion Include="OpenTelemetry.Resources.Azure" Version="1.22.0-beta.1" />
     <PackageVersion Include="OpenTelemetry.Resources.Host" Version="1.22.0-beta.1" />
     <PackageVersion Include="protobuf-net" Version="3.4.68" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
     <PackageVersion Include="Yarp.ReverseProxy" Version="2.3.0" />
     <PackageVersion Include="Scalar.AspNetCore" Version="3.6.0" />
     <PackageVersion Include="SecureWebhooks.SystemTextJson" Version="1.0.1" />
     <PackageVersion Include="Sqids" Version="3.2.1" />
-    <PackageVersion Include="TableStorage.Blobs.RuntimeCompilations" Version="6.3.0" />
-    <PackageVersion Include="TableStorage.Fluent.RuntimeCompilations" Version="6.3.0" />
-    <PackageVersion Include="TableStorage.RuntimeCompilations" Version="6.3.0" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1" />
+    <PackageVersion Include="TableStorage.Blobs.EntityFrameworkCore" Version="7.0.0-preview.5" />
+    <PackageVersion Include="TableStorage.EntityFrameworkCore" Version="7.0.0-preview.5" />
     <PackageVersion Include="Testcontainers.Azurite" Version="4.17.0" />
-    <PackageVersion Include="xunit" Version="2.9.3" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
   </ItemGroup>
   <ItemGroup>
     <GlobalPackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.13.4" PrivateAssets="All" IncludeAssets="Runtime;Build;Native;contentFiles;Analyzers" />
     <GlobalPackageReference Include="AsyncFixer" Version="2.1.0" PrivateAssets="All" IncludeAssets="Runtime;Build;Native;contentFiles;Analyzers" />
-    <GlobalPackageReference Include="roslynator.analyzers" Version="5.1.0" PrivateAssets="All" IncludeAssets="Runtime;Build;Native;contentFiles;Analyzers" />
-    <GlobalPackageReference Include="Roslynator.Formatting.Analyzers" Version="5.1.0" PrivateAssets="All" IncludeAssets="Runtime;Build;Native;contentFiles;Analyzers" />
+    <GlobalPackageReference Include="roslynator.analyzers" Version="5.1.1" PrivateAssets="All" IncludeAssets="Runtime;Build;Native;contentFiles;Analyzers" />
+    <GlobalPackageReference Include="Roslynator.Formatting.Analyzers" Version="5.1.1" PrivateAssets="All" IncludeAssets="Runtime;Build;Native;contentFiles;Analyzers" />
   </ItemGroup>
 </Project>

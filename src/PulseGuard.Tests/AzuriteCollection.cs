@@ -1,9 +1,12 @@
+using Azure.Data.Tables;
+using Azure.Storage.Blobs;
 using Azure.Storage.Queues;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PulseGuard.Entities;
-using PulseGuard.Entities.Serializers;
+using PulseGuard.Infrastructure;
 using TableStorage;
 using Testcontainers.Azurite;
 
@@ -25,30 +28,23 @@ public sealed class AzuriteFixture : IAsyncLifetime
 
     public string ConnectionString { get; private set; } = string.Empty;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _azurite.StartAsync();
         ConnectionString = _azurite.GetConnectionString();
 
+        TableServiceClient tableClient = new(ConnectionString);
+        BlobServiceClient blobClient = new(ConnectionString);
+
         ServiceCollection services = new();
-        services.AddPulseContext(
-            ConnectionString,
-            tables =>
-            {
-                tables.CreateTableIfNotExists = CreateIfNotExistsMode.Once;
-                tables.EnableFluentCompilationAtRuntime();
-            },
-            blobs =>
-            {
-                blobs.CreateContainerIfNotExists = CreateIfNotExistsMode.Once;
-                blobs.Serializer = new PulseBlobSerializer();
-                blobs.EnableCompilationAtRuntime();
-            });
+        services.AddSingleton(tableClient);
+        services.AddSingleton(blobClient);
+        services.AddDbContextFactory<PulseDbContext>(options => options.UsePulseStorage(tableClient, blobClient, CreateIfNotExistsMode.Once));
 
         _serviceProvider = services.BuildServiceProvider();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_serviceProvider is not null)
         {
@@ -58,11 +54,16 @@ public sealed class AzuriteFixture : IAsyncLifetime
         await _azurite.DisposeAsync();
     }
 
-    public PulseContext CreatePulseContext()
+    public IDbContextFactory<PulseDbContext> ContextFactory
     {
-        ObjectDisposedException.ThrowIf(_serviceProvider is null, this);
-        return _serviceProvider.GetRequiredService<PulseContext>();
+        get
+        {
+            ObjectDisposedException.ThrowIf(_serviceProvider is null, this);
+            return _serviceProvider.GetRequiredService<IDbContextFactory<PulseDbContext>>();
+        }
     }
+
+    public PulseDbContext CreatePulseContext() => ContextFactory.CreateDbContext();
 
     public QueueServiceClient CreateQueueServiceClient() => new(ConnectionString);
 

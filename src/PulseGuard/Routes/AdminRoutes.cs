@@ -1,4 +1,4 @@
-﻿using PulseGuard.Infrastructure;
+using PulseGuard.Infrastructure;
 using PulseGuard.Models;
 using PulseGuard.Routes.Admin;
 using System.Security.Claims;

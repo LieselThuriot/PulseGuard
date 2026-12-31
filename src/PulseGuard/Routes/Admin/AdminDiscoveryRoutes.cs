@@ -5,7 +5,7 @@ using PulseGuard.Entities;
 using PulseGuard.Models;
 using PulseGuard.Models.Admin;
 using PulseGuard.Services;
-using TableStorage.Linq;
+using Microsoft.EntityFrameworkCore;
 
 namespace PulseGuard.Routes.Admin;
 
@@ -84,14 +84,12 @@ internal static class AdminDiscoveryRoutes
 
         var devops = builder.MapGroup("devops");
 
-        devops.MapGet("organizations", static async Task<Ok<IReadOnlyList<string>>> (PulseContext context, IOptions<PulseOptions> pulseOptions, CancellationToken token) =>
+        devops.MapGet("organizations", static async Task<Ok<IReadOnlyList<string>>> (PulseDbContext context, IOptions<PulseOptions> pulseOptions, CancellationToken token) =>
         {
-            List<string> knownOrganizations = await context.AgentConfigurations
+            List<string> knownOrganizations = [.. (await context.AgentConfigurations
                 .Where(x => x.Type == nameof(AgentCheckType.DevOpsDeployment) || x.Type == nameof(AgentCheckType.DevOpsRelease))
-                .SelectFields(x => new { x.Location })
                 .Select(x => x.Location)
-                .Distinct()
-                .ToListAsync(token);
+                .ToListAsync(token)).Distinct()];
 
             IReadOnlyList<string> organizations = AdminDiscoveryService.MergeDevOpsOrganizations(knownOrganizations, pulseOptions.Value.DevOpsOrganizations);
             return TypedResults.Ok(organizations);

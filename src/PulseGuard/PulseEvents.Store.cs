@@ -39,9 +39,6 @@ public static partial class PulseEvents
     [LoggerMessage(EventId = 313, Level = LogLevel.Error, Message = "Failed to store deployment agent report for {Sqid} - {Type}")]
     public static partial void FailedToStoreDeploymentAgentReport(this ILogger logger, Exception ex, string sqid, string type);
 
-    [LoggerMessage(EventId = 314, Level = LogLevel.Error, Message = "Failed to clean recent pulses")]
-    public static partial void FailedToCleanRecentPulses(this ILogger logger, Exception ex);
-
     [LoggerMessage(EventId = 315, Level = LogLevel.Information, Message = "Cleaning up pulse check result for {Sqid}: {Day} ( {Year} )")]
     public static partial void CleaningUpPulseCheckResult(this ILogger logger, string sqid, string day, string year);
 

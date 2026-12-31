@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Azure.Data.Tables;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -27,7 +28,7 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
     private WebApplicationFactory<Program>? _factory;
     private FakeHttpMessageHandler? _badges;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync()
     {
         _badges = new FakeHttpMessageHandler((request, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
@@ -43,10 +44,10 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
             });
         });
 
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_factory is not null)
         {
@@ -60,7 +61,7 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
     public async Task PulseOverview_ReturnsSeededRecentPulseGroupedByGroup()
     {
         using HttpClient client = _factory!.CreateClient();
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string sqid = AzuriteFixture.UniqueId("overview");
         string group = AzuriteFixture.UniqueId("overview-group");
         string name = AzuriteFixture.UniqueId("overview-name");
@@ -68,31 +69,46 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
         await SeedIdentifierAsync(context, sqid, group, name);
         await SeedPulseAsync(context, sqid, PulseStates.Healthy, DateTimeOffset.UtcNow);
 
-        List<PulseOverviewGroup> recent = await client.GetFromJsonAsync<List<PulseOverviewGroup>>("/api/1.0/pulses") ?? [];
+        List<PulseOverviewGroup> recent = await client.GetFromJsonAsync<List<PulseOverviewGroup>>("/api/1.0/pulses", cancellationToken: TestContext.Current.CancellationToken) ?? [];
         PulseOverviewGroup recentGroup = Assert.Single(recent, g => g.Group == group);
         PulseOverviewGroupItem recentItem = Assert.Single(recentGroup.Items);
         Assert.Equal(sqid, recentItem.Id);
         Assert.Equal(name, recentItem.Name);
         Assert.Equal(PulseStates.Healthy, Assert.Single(recentItem.Items).State);
 
-        using HttpResponseMessage extended = await client.GetAsync("/api/1.0/pulses?minutes=1440");
+        using HttpResponseMessage extended = await client.GetAsync("/api/1.0/pulses?minutes=1440", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, extended.StatusCode);
-        List<PulseOverviewGroup> wider = await extended.Content.ReadFromJsonAsync<List<PulseOverviewGroup>>() ?? [];
+        List<PulseOverviewGroup> wider = await extended.Content.ReadFromJsonAsync<List<PulseOverviewGroup>>(cancellationToken: TestContext.Current.CancellationToken) ?? [];
         Assert.Contains(wider, g => g.Group == group);
+    }
+
+    [Fact]
+    public async Task PulseOverview_DefaultWindow_ExcludesPulseOlderThanRecentMinutes()
+    {
+        using HttpClient client = _factory!.CreateClient();
+        PulseDbContext context = fixture.CreatePulseContext();
+        string sqid = AzuriteFixture.UniqueId("overview-old");
+        string group = AzuriteFixture.UniqueId("overview-old-group");
+
+        await SeedIdentifierAsync(context, sqid, group, AzuriteFixture.UniqueId("overview-old-name"));
+        await SeedPulseAsync(context, sqid, PulseStates.Unhealthy, DateTimeOffset.UtcNow.AddMinutes(-PulseDbContext.RecentMinutes - 1));
+
+        List<PulseOverviewGroup> overview = await client.GetFromJsonAsync<List<PulseOverviewGroup>>("/api/1.0/pulses", cancellationToken: TestContext.Current.CancellationToken) ?? [];
+        Assert.DoesNotContain(overview, x => x.Group == group);
     }
 
     [Fact]
     public async Task PulseList_ReturnsReferencesForIdentifiers()
     {
         using HttpClient client = _factory!.CreateClient();
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string sqid = AzuriteFixture.UniqueId("list");
         string group = AzuriteFixture.UniqueId("list-group");
         string name = AzuriteFixture.UniqueId("list-name");
 
         await SeedIdentifierAsync(context, sqid, group, name);
 
-        List<PulseReference> references = await client.GetFromJsonAsync<List<PulseReference>>("/api/1.0/pulses/list") ?? [];
+        List<PulseReference> references = await client.GetFromJsonAsync<List<PulseReference>>("/api/1.0/pulses/list", cancellationToken: TestContext.Current.CancellationToken) ?? [];
         PulseReference reference = Assert.Single(references, r => r.Id == sqid);
         Assert.Equal(group, reference.Group);
         Assert.Equal(name, reference.Name);
@@ -102,14 +118,14 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
     public async Task PulseApplication_ReturnsDetailsForKnownSqid_AndNotFoundForUnknown()
     {
         using HttpClient client = _factory!.CreateClient();
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string sqid = AzuriteFixture.UniqueId("app");
         string name = AzuriteFixture.UniqueId("app-name");
 
         await SeedIdentifierAsync(context, sqid, AzuriteFixture.UniqueId("app-group"), name);
         await SeedPulseAsync(context, sqid, PulseStates.Unhealthy, DateTimeOffset.UtcNow);
 
-        PulseDetailGroupItem? detail = await client.GetFromJsonAsync<PulseDetailGroupItem>($"/api/1.0/pulses/application/{sqid}");
+        PulseDetailGroupItem? detail = await client.GetFromJsonAsync<PulseDetailGroupItem>($"/api/1.0/pulses/application/{sqid}", cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotNull(detail);
         Assert.Equal(sqid, detail.Id);
         Assert.Equal(name, detail.Name);
@@ -117,10 +133,10 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
         Assert.Equal(PulseStates.Unhealthy, item.State);
         Assert.Null(detail.ContinuationToken);
 
-        using HttpResponseMessage unknown = await client.GetAsync($"/api/1.0/pulses/application/{AzuriteFixture.UniqueId("unknown")}");
+        using HttpResponseMessage unknown = await client.GetAsync($"/api/1.0/pulses/application/{AzuriteFixture.UniqueId("unknown")}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
 
-        using HttpResponseMessage deployments = await client.GetAsync($"/api/1.0/pulses/application/{sqid}/deployments");
+        using HttpResponseMessage deployments = await client.GetAsync($"/api/1.0/pulses/application/{sqid}/deployments", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, deployments.StatusCode);
     }
 
@@ -128,8 +144,8 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
     public async Task PulseApplication_ReturnsSeededDeployments_AndPaginatesWithContinuationToken()
     {
         using HttpClient client = _factory!.CreateClient();
-        PulseContext context = fixture.CreatePulseContext();
-        PulseStore store = CreateStore(context);
+        PulseDbContext context = fixture.CreatePulseContext();
+        PulseStore store = CreateStore(fixture);
         string sqid = AzuriteFixture.UniqueId("app-page");
         string name = AzuriteFixture.UniqueId("app-page-name");
 
@@ -140,7 +156,7 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
         await SeedPulseAsync(context, sqid, PulseStates.Degraded, now.AddSeconds(-2));
         await SeedPulseAsync(context, sqid, PulseStates.Unhealthy, now);
 
-        PulseDetailGroupItem? page1 = await client.GetFromJsonAsync<PulseDetailGroupItem>($"/api/1.0/pulses/application/{sqid}?pageSize=2");
+        PulseDetailGroupItem? page1 = await client.GetFromJsonAsync<PulseDetailGroupItem>($"/api/1.0/pulses/application/{sqid}?pageSize=2", cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotNull(page1);
         Assert.Equal(sqid, page1.Id);
         Assert.Equal(name, page1.Name);
@@ -148,8 +164,7 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
         Assert.Equal(2, page1Items.Count);
         Assert.False(string.IsNullOrEmpty(page1.ContinuationToken));
 
-        PulseDetailGroupItem? page2 = await client.GetFromJsonAsync<PulseDetailGroupItem>(
-            $"/api/1.0/pulses/application/{sqid}?pageSize=2&continuationToken={Uri.EscapeDataString(page1.ContinuationToken)}");
+        PulseDetailGroupItem? page2 = await client.GetFromJsonAsync<PulseDetailGroupItem>($"/api/1.0/pulses/application/{sqid}?pageSize=2&continuationToken={Uri.EscapeDataString(page1.ContinuationToken)}", cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotNull(page2);
         Assert.Equal(sqid, page2.Id);
         PulseDetailItem remainingItem = Assert.Single(page2.Items);
@@ -178,9 +193,9 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
                 BuildNumber: "2026.12.23.9"),
             CancellationToken.None);
 
-        using HttpResponseMessage deployResponse = await client.GetAsync($"/api/1.0/pulses/application/{sqid}/deployments");
+        using HttpResponseMessage deployResponse = await client.GetAsync($"/api/1.0/pulses/application/{sqid}/deployments", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, deployResponse.StatusCode);
-        PulseDeployments? deployPayload = await deployResponse.Content.ReadFromJsonAsync<PulseDeployments>();
+        PulseDeployments? deployPayload = await deployResponse.Content.ReadFromJsonAsync<PulseDeployments>(cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotNull(deployPayload);
         Assert.Equal(sqid, deployPayload.Id);
         PulseDeployment deployment = Assert.Single(deployPayload.Items);
@@ -197,8 +212,8 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
     public async Task ProtoRoutes_ReturnProtobufForStoredResults_AndNotFoundForUnknown()
     {
         using HttpClient client = _factory!.CreateClient();
-        PulseContext context = fixture.CreatePulseContext();
-        PulseStore store = CreateStore(context);
+        PulseDbContext context = fixture.CreatePulseContext();
+        PulseStore store = CreateStore(fixture);
         string sqid = AzuriteFixture.UniqueId("proto");
         PulseConfiguration config = new()
         {
@@ -222,11 +237,11 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
         await AssertProtobufAsync(client, $"/api/1.0/metrics/{sqid}");
 
         string unknown = AzuriteFixture.UniqueId("proto-unknown");
-        using HttpResponseMessage details = await client.GetAsync($"/api/1.0/pulses/details/{unknown}");
+        using HttpResponseMessage details = await client.GetAsync($"/api/1.0/pulses/details/{unknown}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, details.StatusCode);
-        using HttpResponseMessage heatmap = await client.GetAsync($"/api/1.0/pulses/heatmap/{unknown}");
+        using HttpResponseMessage heatmap = await client.GetAsync($"/api/1.0/pulses/heatmap/{unknown}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, heatmap.StatusCode);
-        using HttpResponseMessage metrics = await client.GetAsync($"/api/1.0/metrics/{unknown}");
+        using HttpResponseMessage metrics = await client.GetAsync($"/api/1.0/metrics/{unknown}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, metrics.StatusCode);
     }
 
@@ -238,13 +253,13 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
     public async Task BadgeRoute_ReflectsRecentPulseState(PulseStates state, string color)
     {
         using HttpClient client = _factory!.CreateClient();
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string sqid = AzuriteFixture.UniqueId("badge");
 
         await SeedIdentifierAsync(context, sqid, "Badge", AzuriteFixture.UniqueId("badge-name"));
         await SeedPulseAsync(context, sqid, state, DateTimeOffset.UtcNow);
 
-        using HttpResponseMessage response = await client.GetAsync($"/1.0/badges/{sqid}");
+        using HttpResponseMessage response = await client.GetAsync($"/1.0/badges/{sqid}", TestContext.Current.CancellationToken);
 
         AssertSvg(response);
         CapturedRequest captured = _badges!.Requests[^1];
@@ -257,7 +272,7 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
         using HttpClient client = _factory!.CreateClient();
         string sqid = AzuriteFixture.UniqueId("badge-missing");
 
-        using HttpResponseMessage response = await client.GetAsync($"/1.0/badges/{sqid}");
+        using HttpResponseMessage response = await client.GetAsync($"/1.0/badges/{sqid}", TestContext.Current.CancellationToken);
 
         AssertSvg(response);
         CapturedRequest captured = _badges!.Requests[^1];
@@ -268,12 +283,12 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
     public async Task BadgeRoute_KnownIdentifierWithoutRecentPulse_ReturnsUnknownState()
     {
         using HttpClient client = _factory!.CreateClient();
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string sqid = AzuriteFixture.UniqueId("badge-quiet");
 
         await SeedIdentifierAsync(context, sqid, "Quiet", AzuriteFixture.UniqueId("quiet-name"));
 
-        using HttpResponseMessage response = await client.GetAsync($"/1.0/badges/{sqid}");
+        using HttpResponseMessage response = await client.GetAsync($"/1.0/badges/{sqid}", TestContext.Current.CancellationToken);
 
         AssertSvg(response);
         CapturedRequest captured = _badges!.Requests[^1];
@@ -285,12 +300,12 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
     {
         using HttpClient client = _factory!.CreateClient();
 
-        AppVersion? version = await client.GetFromJsonAsync<AppVersion>("/version");
+        AppVersion? version = await client.GetFromJsonAsync<AppVersion>("/version", cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(string.IsNullOrWhiteSpace(version?.Version));
 
-        using HttpResponseMessage health = await client.GetAsync("/health");
+        using HttpResponseMessage health = await client.GetAsync("/health", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
-        string state = await health.Content.ReadAsStringAsync();
+        string state = await health.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.True(state is "Healthy" or "Degraded", $"Unexpected health state '{state}'.");
     }
 
@@ -298,7 +313,7 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
     public async Task HealthQueryRoutes_ReportRecentStateAndValidateInput()
     {
         using HttpClient client = _factory!.CreateClient();
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string healthy = AzuriteFixture.UniqueId("hq-healthy");
         string unhealthy = AzuriteFixture.UniqueId("hq-unhealthy");
         string unknown = AzuriteFixture.UniqueId("hq-unknown");
@@ -310,34 +325,34 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
         await SeedPulseAsync(context, healthy, PulseStates.Healthy, DateTimeOffset.UtcNow);
         await SeedPulseAsync(context, unhealthy, PulseStates.Unhealthy, DateTimeOffset.UtcNow);
 
-        using HttpResponseMessage single = await client.GetAsync($"/health/query?id={healthy}");
+        using HttpResponseMessage single = await client.GetAsync($"/health/query?id={healthy}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, single.StatusCode);
-        Assert.Equal("Healthy", await single.Content.ReadAsStringAsync());
+        Assert.Equal("Healthy", await single.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
 
-        using HttpResponseMessage mixed = await client.GetAsync($"/health/query?id={healthy}&id={unhealthy}");
+        using HttpResponseMessage mixed = await client.GetAsync($"/health/query?id={healthy}&id={unhealthy}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, mixed.StatusCode);
-        Assert.Equal("Unhealthy", await mixed.Content.ReadAsStringAsync());
+        Assert.Equal("Unhealthy", await mixed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
 
-        using HttpResponseMessage missing = await client.GetAsync($"/health/query?id={unknown}");
+        using HttpResponseMessage missing = await client.GetAsync($"/health/query?id={unknown}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
-        Assert.Equal("Unknown", await missing.Content.ReadAsStringAsync());
+        Assert.Equal("Unknown", await missing.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
 
-        using HttpResponseMessage noIds = await client.GetAsync("/health/query");
+        using HttpResponseMessage noIds = await client.GetAsync("/health/query", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, noIds.StatusCode);
 
-        using HttpResponseMessage detailNoIds = await client.GetAsync("/health/query/details");
+        using HttpResponseMessage detailNoIds = await client.GetAsync("/health/query/details", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, detailNoIds.StatusCode);
 
-        HealthQueryDetail? detail = await client.GetFromJsonAsync<HealthQueryDetail>($"/health/query/details?id={healthy}");
+        HealthQueryDetail? detail = await client.GetFromJsonAsync<HealthQueryDetail>($"/health/query/details?id={healthy}", cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotNull(detail);
         Assert.Equal(group, detail.Group);
         Assert.Equal(healthyName, detail.Name);
         Assert.Equal(PulseStates.Healthy, detail.State);
         Assert.Equal(12, detail.LastElapsedMilliseconds);
 
-        using HttpResponseMessage multiDetailResponse = await client.GetAsync($"/health/query/details?id={healthy}&id={unknown}");
+        using HttpResponseMessage multiDetailResponse = await client.GetAsync($"/health/query/details?id={healthy}&id={unknown}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, multiDetailResponse.StatusCode);
-        Dictionary<string, HealthQueryDetail>? multiDetails = await multiDetailResponse.Content.ReadFromJsonAsync<Dictionary<string, HealthQueryDetail>>();
+        Dictionary<string, HealthQueryDetail>? multiDetails = await multiDetailResponse.Content.ReadFromJsonAsync<Dictionary<string, HealthQueryDetail>>(cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotNull(multiDetails);
         Assert.Equal(2, multiDetails.Count);
         Assert.Equal(group, multiDetails[healthy].Group);
@@ -347,9 +362,9 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
         Assert.Equal(HealthQueryDetail.Missing, multiDetails[unknown]);
 
         string applicationKey = $"{group} > {healthyName}";
-        using HttpResponseMessage applications = await client.GetAsync("/health/applications");
+        using HttpResponseMessage applications = await client.GetAsync("/health/applications", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, applications.StatusCode);
-        using JsonDocument applicationsDocument = JsonDocument.Parse(await applications.Content.ReadAsStringAsync());
+        using JsonDocument applicationsDocument = JsonDocument.Parse(await applications.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.True(applicationsDocument.RootElement.TryGetProperty(applicationKey, out _));
     }
 
@@ -357,7 +372,7 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
     public async Task EventStream_ReplaysRecentPulse_ThenReceivesLiveNotification_AndReleasesListenerOnCancellation()
     {
         using HttpClient client = _factory!.CreateClient();
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         IPulseEventService events = _factory.Services.GetRequiredService<IPulseEventService>();
         string sqid = AzuriteFixture.UniqueId("events");
         string group = AzuriteFixture.UniqueId("events-group");
@@ -400,10 +415,10 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
         await WaitUntilAsync(() => !events.HasListeners, timeout.Token);
     }
 
-    private static Task SeedIdentifierAsync(PulseContext context, string sqid, string group, string name)
-        => context.Settings.AddEntityAsync(new UniqueIdentifier { Id = sqid, Group = group, Name = name }, CancellationToken.None);
+    private static Task SeedIdentifierAsync(PulseDbContext context, string sqid, string group, string name)
+        => context.AddEntityAsync(new UniqueIdentifier { Id = sqid, Group = group, Name = name }, CancellationToken.None);
 
-    private static async Task SeedPulseAsync(PulseContext context, string sqid, PulseStates state, DateTimeOffset timestamp)
+    private static Task SeedPulseAsync(PulseDbContext context, string sqid, PulseStates state, DateTimeOffset timestamp)
     {
         Pulse pulse = new()
         {
@@ -416,15 +431,14 @@ public sealed class PublicRoutesIntegrationTests(AzuriteFixture fixture) : IAsyn
             LastElapsedMilliseconds = 12
         };
 
-        await context.Pulses.UpsertEntityAsync(pulse, TableUpdateMode.Replace, CancellationToken.None);
-        await context.RecentPulses.UpsertEntityAsync(pulse, TableUpdateMode.Replace, CancellationToken.None);
+        return context.UpsertAsync(pulse, CancellationToken.None);
     }
 
-    private static PulseStore CreateStore(PulseContext context)
+    private static PulseStore CreateStore(AzuriteFixture fixture)
     {
         IOptions<PulseOptions> options = Options.Create(new PulseOptions());
         WebhookService webhookService = new(new FakeQueueServiceClient(new FakeQueueClient()), options, NullLogger<WebhookService>.Instance);
-        return new PulseStore(context, webhookService, options, NullLogger<PulseStore>.Instance, TimeProvider.System);
+        return new PulseStore(fixture.ContextFactory, webhookService, options, NullLogger<PulseStore>.Instance, TimeProvider.System);
     }
 
     private static PulseAgentReport CreateAgentReport(string sqid)
@@ -482,7 +496,7 @@ public sealed class ApiKeyEndToEndIntegrationTests(AzuriteFixture fixture) : IAs
 {
     private WebApplicationFactory<Program>? _factory;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync()
     {
         _factory = fixture.CreateWebApplicationFactory(builder =>
         {
@@ -505,10 +519,10 @@ public sealed class ApiKeyEndToEndIntegrationTests(AzuriteFixture fixture) : IAs
             });
         });
 
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_factory is not null)
         {
@@ -542,11 +556,11 @@ public sealed class ApiKeyEndToEndIntegrationTests(AzuriteFixture fixture) : IAs
     public async Task ProtectedRoute_WithExpiredApiKey_Returns401()
     {
         using HttpClient client = _factory!.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
 
         (PulseApiKey apiKey, string key) = ApiKeyService.Create(AzuriteFixture.UniqueId("e2e-expired"), validForDays: 1, TimeProvider.System);
         apiKey.Created = DateTimeOffset.UtcNow.AddDays(-2);
-        await context.Settings.AddEntityAsync(apiKey, CancellationToken.None);
+        await context.AddEntityAsync(apiKey, CancellationToken.None);
 
         using HttpResponseMessage response = await SendAsync(client, "/api/1.0/user", key);
 
@@ -562,7 +576,7 @@ public sealed class ApiKeyEndToEndIntegrationTests(AzuriteFixture fixture) : IAs
         using HttpResponseMessage response = await SendAsync(client, "/api/1.0/user", key);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        string body = await response.Content.ReadAsStringAsync();
+        string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("API key", body, StringComparison.Ordinal);
     }
 
@@ -579,9 +593,9 @@ public sealed class ApiKeyEndToEndIntegrationTests(AzuriteFixture fixture) : IAs
 
     private async Task<string> SeedApiKeyAsync(string label, int? validForDays)
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         (PulseApiKey apiKey, string key) = ApiKeyService.Create(label, validForDays, TimeProvider.System);
-        await context.Settings.AddEntityAsync(apiKey, CancellationToken.None);
+        await context.AddEntityAsync(apiKey, CancellationToken.None);
         return key;
     }
 

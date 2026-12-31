@@ -1,9 +1,8 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
 using PulseGuard.Entities;
 using PulseGuard.Models.Admin;
 using PulseGuard.Services;
-using TableStorage;
-using TableStorage.Linq;
 
 namespace PulseGuard.Routes.Admin;
 
@@ -13,17 +12,13 @@ internal static class AdminApiKeyRoutes
 
     internal static void Map(RouteGroupBuilder builder)
     {
-        builder.MapGet("", static async Task<Ok<IEnumerable<ApiKeyEntry>>> (PulseContext context, CancellationToken token) =>
+        builder.MapGet("", static async Task<Ok<IEnumerable<ApiKeyEntry>>> (PulseDbContext context, CancellationToken token) =>
         {
-            var keys = await context.Settings.WherePulseApiKey().ToListAsync(token);
-            return TypedResults.Ok(keys.Select(key => new ApiKeyEntry(
-                key.Id,
-                key.Label,
-                key.Created,
-                key.ValidFor)));
+            var keys = await context.ApiKeys.ToListAsync(token);
+            return TypedResults.Ok(keys.Select(key => new ApiKeyEntry(key.Id, key.Label, key.Created, key.ValidFor)));
         });
 
-        builder.MapPost("", static async Task<Results<Ok<ApiKeyCreatedResponse>, BadRequest<string>>> (ApiKeyCreationRequest request, PulseContext context, TimeProvider timeProvider, CancellationToken token) =>
+        builder.MapPost("", static async Task<Results<Ok<ApiKeyCreatedResponse>, BadRequest<string>>> (ApiKeyCreationRequest request, PulseDbContext context, TimeProvider timeProvider, CancellationToken token) =>
         {
             if (string.IsNullOrWhiteSpace(request.Label))
             {
@@ -46,22 +41,22 @@ internal static class AdminApiKeyRoutes
             }
 
             (PulseApiKey apiKey, string key) = ApiKeyService.Create(request.Label.Trim(), request.ValidForDays, timeProvider);
-
-            await context.Settings.AddEntityAsync(apiKey, token);
+            context.ApiKeys.Add(apiKey);
+            await context.SaveChangesAsync(token);
             return TypedResults.Ok(new ApiKeyCreatedResponse(apiKey.Id, key));
         });
 
-        builder.MapDelete("{id}", static async Task<Results<NoContent, NotFound>> (string id, PulseContext context, ApiKeyService apiKeyService, CancellationToken token) =>
+        builder.MapDelete("{id}", static async Task<Results<NoContent, NotFound>> (string id, PulseDbContext context, ApiKeyService service, CancellationToken token) =>
         {
-            PulseApiKey? apiKey = await context.Settings.WherePulseApiKey().Where(x => x.Id == id).FirstOrDefaultAsync(token);
-
+            PulseApiKey? apiKey = await context.ApiKeys.Where(x => x.Id == id).FirstOrDefaultAsync(token);
             if (apiKey is null)
             {
                 return TypedResults.NotFound();
             }
 
-            await context.Settings.DeleteEntityAsync(apiKey, token);
-            apiKeyService.RemoveFromCache(apiKey.KeyHash);
+            context.ApiKeys.Remove(apiKey);
+            await context.SaveChangesAsync(token);
+            service.RemoveFromCache(apiKey.KeyHash);
             return TypedResults.NoContent();
         });
     }

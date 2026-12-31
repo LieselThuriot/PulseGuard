@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using PulseGuard.Entities;
 using PulseGuard.Services;
@@ -11,8 +12,7 @@ public sealed class IntervalClaimServiceIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task TryClaimAsync_FreshSucceeds_SameOrEarlierReturnsFalse_LaterSucceeds()
     {
-        PulseContext context = fixture.CreatePulseContext();
-        IntervalClaimService service = new(context, NullLogger<IntervalClaimService>.Instance);
+        IntervalClaimService service = new(fixture.ContextFactory, NullLogger<IntervalClaimService>.Instance);
 
         string name = AzuriteFixture.UniqueId("claim");
         DateTimeOffset t1 = new(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
@@ -33,8 +33,7 @@ public sealed class IntervalClaimServiceIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task TryClaimAsync_ConcurrentCallsForSameInterval_AllowExactlyOneWinner()
     {
-        PulseContext context = fixture.CreatePulseContext();
-        IntervalClaimService service = new(context, NullLogger<IntervalClaimService>.Instance);
+        IntervalClaimService service = new(fixture.ContextFactory, NullLogger<IntervalClaimService>.Instance);
 
         string name = AzuriteFixture.UniqueId("concurrent-claim");
         DateTimeOffset t1 = new(2026, 12, 23, 13, 0, 0, TimeSpan.Zero);

@@ -780,15 +780,15 @@ public sealed class AdminDiscoveryTests
         await using WebApplication app = await CreateDiscoveryRouteTestAppAsync(service);
         using HttpClient client = app.GetTestClient();
 
-        using HttpResponseMessage unauthGet = await client.GetAsync("/api/1.0/admin/discovery/azure/subscriptions");
+        using HttpResponseMessage unauthGet = await client.GetAsync("/api/1.0/admin/discovery/azure/subscriptions", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, unauthGet.StatusCode);
 
-        using HttpResponseMessage unauthPost = await client.PostAsJsonAsync("/api/1.0/admin/discovery/devops/deployments", HeaderRequest());
+        using HttpResponseMessage unauthPost = await client.PostAsJsonAsync("/api/1.0/admin/discovery/devops/deployments", HeaderRequest(), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, unauthPost.StatusCode);
 
         using HttpRequestMessage nonAdminGet = new(HttpMethod.Get, "/api/1.0/admin/discovery/azure/subscriptions");
         nonAdminGet.Headers.Add(RouteTestAuthHandler.RoleHeader, "Viewer");
-        using HttpResponseMessage nonAdminGetResponse = await client.SendAsync(nonAdminGet);
+        using HttpResponseMessage nonAdminGetResponse = await client.SendAsync(nonAdminGet, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, nonAdminGetResponse.StatusCode);
 
         using HttpRequestMessage nonAdminPost = new(HttpMethod.Post, "/api/1.0/admin/discovery/devops/releases")
@@ -796,7 +796,7 @@ public sealed class AdminDiscoveryTests
             Content = JsonContent.Create(HeaderRequest())
         };
         nonAdminPost.Headers.Add(RouteTestAuthHandler.RoleHeader, "Viewer");
-        using HttpResponseMessage nonAdminPostResponse = await client.SendAsync(nonAdminPost);
+        using HttpResponseMessage nonAdminPostResponse = await client.SendAsync(nonAdminPost, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, nonAdminPostResponse.StatusCode);
     }
 
@@ -812,28 +812,22 @@ public sealed class AdminDiscoveryTests
         using HttpClient client = app.GetTestClient();
         client.DefaultRequestHeaders.Add(RouteTestAuthHandler.RoleHeader, AuthSetup.AdministratorPolicy);
 
-        using HttpResponseMessage badSubWorkspaces = await client.GetAsync("/api/1.0/admin/discovery/azure/subscriptions/not-a-guid/workspaces");
+        using HttpResponseMessage badSubWorkspaces = await client.GetAsync("/api/1.0/admin/discovery/azure/subscriptions/not-a-guid/workspaces", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, badSubWorkspaces.StatusCode);
 
-        using HttpResponseMessage badWorkspaceApps = await client.GetAsync("/api/1.0/admin/discovery/azure/workspaces/not-a-guid/applications");
+        using HttpResponseMessage badWorkspaceApps = await client.GetAsync("/api/1.0/admin/discovery/azure/workspaces/not-a-guid/applications", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, badWorkspaceApps.StatusCode);
 
-        using HttpResponseMessage badSubWebApps = await client.GetAsync("/api/1.0/admin/discovery/azure/subscriptions/not-a-guid/webapps");
+        using HttpResponseMessage badSubWebApps = await client.GetAsync("/api/1.0/admin/discovery/azure/subscriptions/not-a-guid/webapps", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, badSubWebApps.StatusCode);
 
-        using HttpResponseMessage badDevOpsOrg = await client.PostAsJsonAsync(
-            "/api/1.0/admin/discovery/devops/deployments",
-            HeaderRequest() with { Organization = "../evil" });
+        using HttpResponseMessage badDevOpsOrg = await client.PostAsJsonAsync("/api/1.0/admin/discovery/devops/deployments", HeaderRequest() with { Organization = "../evil" }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, badDevOpsOrg.StatusCode);
 
-        using HttpResponseMessage badDevOpsProject = await client.PostAsJsonAsync(
-            "/api/1.0/admin/discovery/devops/releases",
-            HeaderRequest() with { Project = "bad/project" });
+        using HttpResponseMessage badDevOpsProject = await client.PostAsJsonAsync("/api/1.0/admin/discovery/devops/releases", HeaderRequest() with { Project = "bad/project" }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, badDevOpsProject.StatusCode);
 
-        using HttpResponseMessage missingDevOpsAuth = await client.PostAsJsonAsync(
-            "/api/1.0/admin/discovery/devops/deployments",
-            HeaderRequest() with { Headers = null, Credential = null });
+        using HttpResponseMessage missingDevOpsAuth = await client.PostAsJsonAsync("/api/1.0/admin/discovery/devops/deployments", HeaderRequest() with { Headers = null, Credential = null }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, missingDevOpsAuth.StatusCode);
     }
 
@@ -865,7 +859,7 @@ public sealed class AdminDiscoveryTests
             using HttpResponseMessage response = await call();
             Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
 
-            string? message = await response.Content.ReadFromJsonAsync<string>();
+            string? message = await response.Content.ReadFromJsonAsync<string>(cancellationToken: TestContext.Current.CancellationToken);
             Assert.NotNull(message);
             Assert.Contains(expectedFragment, message);
             Assert.DoesNotContain("secret-upstream-stacktrace", message);
@@ -993,18 +987,18 @@ public sealed class AdminDiscoveryTests
         const string organizationsUrl = "/api/1.0/admin/discovery/devops/organizations";
         const string projectsUrl = "/api/1.0/admin/discovery/devops/projects";
 
-        using HttpResponseMessage unauthOrgs = await client.GetAsync(organizationsUrl);
+        using HttpResponseMessage unauthOrgs = await client.GetAsync(organizationsUrl, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, unauthOrgs.StatusCode);
 
-        using HttpResponseMessage unauthProjects = await client.PostAsJsonAsync(projectsUrl, ProjectsRequest());
+        using HttpResponseMessage unauthProjects = await client.PostAsJsonAsync(projectsUrl, ProjectsRequest(), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, unauthProjects.StatusCode);
 
         client.DefaultRequestHeaders.Add(RouteTestAuthHandler.RoleHeader, "Viewer");
 
-        using HttpResponseMessage nonAdminOrgs = await client.GetAsync(organizationsUrl);
+        using HttpResponseMessage nonAdminOrgs = await client.GetAsync(organizationsUrl, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, nonAdminOrgs.StatusCode);
 
-        using HttpResponseMessage nonAdminProjects = await client.PostAsJsonAsync(projectsUrl, ProjectsRequest());
+        using HttpResponseMessage nonAdminProjects = await client.PostAsJsonAsync(projectsUrl, ProjectsRequest(), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, nonAdminProjects.StatusCode);
     }
 
@@ -1023,20 +1017,20 @@ public sealed class AdminDiscoveryTests
         using HttpClient client = app.GetTestClient();
         client.DefaultRequestHeaders.Add(RouteTestAuthHandler.RoleHeader, AuthSetup.AdministratorPolicy);
 
-        using HttpResponseMessage invalidOrganization = await client.PostAsJsonAsync(url, ProjectsRequest() with { Organization = "../evil" });
+        using HttpResponseMessage invalidOrganization = await client.PostAsJsonAsync(url, ProjectsRequest() with { Organization = "../evil" }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, invalidOrganization.StatusCode);
 
-        using HttpResponseMessage missingAuth = await client.PostAsJsonAsync(url, ProjectsRequest() with { Headers = null });
+        using HttpResponseMessage missingAuth = await client.PostAsJsonAsync(url, ProjectsRequest() with { Headers = null }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, missingAuth.StatusCode);
 
-        using HttpResponseMessage success = await client.PostAsJsonAsync(url, ProjectsRequest());
+        using HttpResponseMessage success = await client.PostAsJsonAsync(url, ProjectsRequest(), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, success.StatusCode);
-        Assert.Equal(["API", "web"], await success.Content.ReadFromJsonAsync<List<string>>());
+        Assert.Equal(["API", "web"], await success.Content.ReadFromJsonAsync<List<string>>(cancellationToken: TestContext.Current.CancellationToken));
 
         upstreamStatus = HttpStatusCode.InternalServerError;
-        using HttpResponseMessage failure = await client.PostAsJsonAsync(url, ProjectsRequest());
+        using HttpResponseMessage failure = await client.PostAsJsonAsync(url, ProjectsRequest(), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadGateway, failure.StatusCode);
-        Assert.Contains("HTTP 500", await failure.Content.ReadFromJsonAsync<string>());
+        Assert.Contains("HTTP 500", await failure.Content.ReadFromJsonAsync<string>(cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -1065,10 +1059,10 @@ public sealed class AdminDiscoveryTests
         using HttpClient client = app.GetTestClient();
         client.DefaultRequestHeaders.Add(RouteTestAuthHandler.RoleHeader, AuthSetup.AdministratorPolicy);
 
-        using HttpResponseMessage response = await client.GetAsync("/api/1.0/admin/discovery/devops/organizations");
+        using HttpResponseMessage response = await client.GetAsync("/api/1.0/admin/discovery/devops/organizations", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(["Alpha", "beta", "Contoso", "zeta"], await response.Content.ReadFromJsonAsync<List<string>>());
+        Assert.Equal(["Alpha", "beta", "Contoso", "zeta"], await response.Content.ReadFromJsonAsync<List<string>>(cancellationToken: TestContext.Current.CancellationToken));
         Assert.NotNull(tableQuery);
         Assert.Contains("RowKey eq 'DevOpsDeployment'", tableQuery);
         Assert.Contains("RowKey eq 'DevOpsRelease'", tableQuery);
@@ -1157,20 +1151,11 @@ public sealed class AdminDiscoveryTests
             Transport = new FakePipelineTransport(new HttpClient(tableHandler)),
             Retry = { MaxRetries = 0 },
         };
-        services.AddSingleton(new TableServiceClient("UseDevelopmentStorage=true", options));
-        services.AddSingleton(new BlobServiceClient("UseDevelopmentStorage=true"));
-        services.AddPulseContext(
-            tables =>
-            {
-                tables.CreateTableIfNotExists = CreateIfNotExistsMode.Disabled;
-                tables.EnableFluentCompilationAtRuntime();
-            },
-            blobs =>
-            {
-                blobs.CreateContainerIfNotExists = CreateIfNotExistsMode.Disabled;
-                blobs.Serializer = new PulseBlobSerializer();
-                blobs.EnableCompilationAtRuntime();
-            });
+        TableServiceClient tableClient = new("UseDevelopmentStorage=true", options);
+        BlobServiceClient blobClient = new("UseDevelopmentStorage=true");
+        services.AddSingleton(tableClient);
+        services.AddSingleton(blobClient);
+        services.AddDbContextFactory<PulseDbContext>(dbOptions => dbOptions.UsePulseStorage(tableClient, blobClient, CreateIfNotExistsMode.Disabled));
     }
 
     private sealed class StubHttpClientFactory(StubHandler handler, string? expectedName = null) : IHttpClientFactory
@@ -1199,11 +1184,11 @@ public sealed class AdminDiscoveryTests
 
     private sealed class FakeTokenCredential : TokenCredential
     {
-        private static readonly AccessToken Token = new("test-arm-token", DateTimeOffset.UtcNow.AddHours(1));
+        private static readonly AccessToken s_token = new("test-arm-token", DateTimeOffset.UtcNow.AddHours(1));
 
-        public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) => Token;
+        public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) => s_token;
 
-        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext requestContext, CancellationToken cancellationToken) => ValueTask.FromResult(Token);
+        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext requestContext, CancellationToken cancellationToken) => ValueTask.FromResult(s_token);
     }
 
     private sealed class FakePipelineTransport(HttpClient client) : HttpPipelineTransport

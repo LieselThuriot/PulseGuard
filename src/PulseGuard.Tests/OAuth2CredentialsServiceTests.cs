@@ -75,7 +75,7 @@ public sealed class OAuth2CredentialsServiceTests
         using OAuth2CredentialsService.TokenRequestClient client = new(factory, credentials, TimeProvider.System);
 
         Task<ApiAccessToken> firstTask = client.GetTokenAsync(CancellationToken.None);
-        await firstRequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await firstRequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         using CancellationTokenSource cancelledWaiterCts = new();
         Task<ApiAccessToken> cancelledWaiterTask = client.GetTokenAsync(cancelledWaiterCts.Token);

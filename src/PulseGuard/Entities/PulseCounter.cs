@@ -1,11 +1,10 @@
-﻿using TableStorage;
+﻿namespace PulseGuard.Entities;
 
-namespace PulseGuard.Entities;
-
-[TableSet(RowKey = nameof(Sqid))]
-public partial class FailCounter
+public class FailCounter
 {
-    public partial string Sqid { get; set; }
+    public const string Partition = "FailCounter";
 
-    public partial int Value { get; set; }
+    public string PartitionKey { get; set; } = Partition;
+    public string Sqid { get; set; } = "";
+    public int Value { get; set; }
 }

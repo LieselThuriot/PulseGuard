@@ -1,13 +1,13 @@
-﻿using TableStorage;
+﻿namespace PulseGuard.Entities;
 
-namespace PulseGuard.Entities;
-
-[TableSet(RowKey = nameof(KeyHash))]
-public sealed partial class PulseApiKey
+public sealed class PulseApiKey
 {
-    public partial string KeyHash { get; set; }
-    public partial string Id { get; set; }
-    public partial string Label { get; set; }
-    public partial DateTimeOffset Created { get; set; }
-    public partial int? ValidFor { get; set; }
+    public const string Partition = "PulseApiKey";
+
+    public string PartitionKey { get; set; } = Partition;
+    public string KeyHash { get; set; } = "";
+    public string Id { get; set; } = "";
+    public string Label { get; set; } = "";
+    public DateTimeOffset Created { get; set; }
+    public int? ValidFor { get; set; }
 }

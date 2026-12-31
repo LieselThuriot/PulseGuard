@@ -1,22 +1,20 @@
-﻿using TableStorage;
-
+﻿
 #nullable disable
 
 namespace PulseGuard.Entities;
 
-[TableSet(PartitionKey = nameof(Sqid), RowKey = nameof(Type))]
-public sealed partial class PulseAgentConfiguration : IHaveCredentials
+public sealed class PulseAgentConfiguration : IHaveCredentials
 {
-    public partial string Sqid { get; set; }
-    public partial string Type { get; set; } //typeof AgentCheckType
-    public partial string Location { get; set; }
-    public partial string ApplicationName { get; set; }
-    public partial string SubscriptionId { get; set; }
-    public partial int? BuildDefinitionId { get; set; }
-    public partial string StageName { get; set; }
-    public partial bool Enabled { get; set; }
-    public partial string Headers { get; set; }
-    public partial string AuthenticationId { get; set; }
+    public string Sqid { get; set; }
+    public string Type { get; set; } //typeof AgentCheckType
+    public string Location { get; set; }
+    public string ApplicationName { get; set; }
+    public string SubscriptionId { get; set; }
+    public int? BuildDefinitionId { get; set; }
+    public string StageName { get; set; }
+    public bool Enabled { get; set; }
+    public string Headers { get; set; }
+    public string AuthenticationId { get; set; }
 
     public IEnumerable<(string name, string values)> GetHeaders() => ParseHeaders(Headers);
 

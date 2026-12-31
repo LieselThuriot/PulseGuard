@@ -20,7 +20,7 @@ public sealed class AdminRoutesIntegrationTests(AzuriteFixture fixture) : IAsync
 {
     private WebApplicationFactory<Program>? _factory;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync()
     {
         _factory = fixture.CreateWebApplicationFactory(builder =>
         {
@@ -40,10 +40,10 @@ public sealed class AdminRoutesIntegrationTests(AzuriteFixture fixture) : IAsync
             });
         });
 
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_factory is not null)
         {
@@ -68,7 +68,7 @@ public sealed class AdminRoutesIntegrationTests(AzuriteFixture fixture) : IAsync
             Enabled = true
         };
 
-        using HttpResponseMessage createResponse = await client.PostAsJsonAsync("/api/1.0/admin/configurations/pulse", validRequest);
+        using HttpResponseMessage createResponse = await client.PostAsJsonAsync("/api/1.0/admin/configurations/pulse", validRequest, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
 
         PulseCreationRequest invalidTimeoutRequest = new()
@@ -82,7 +82,7 @@ public sealed class AdminRoutesIntegrationTests(AzuriteFixture fixture) : IAsync
             Enabled = true
         };
 
-        using HttpResponseMessage invalidResponse = await client.PostAsJsonAsync("/api/1.0/admin/configurations/pulse", invalidTimeoutRequest);
+        using HttpResponseMessage invalidResponse = await client.PostAsJsonAsync("/api/1.0/admin/configurations/pulse", invalidTimeoutRequest, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, invalidResponse.StatusCode);
 
         PulseCreationRequest missingRequest = new()
@@ -96,7 +96,7 @@ public sealed class AdminRoutesIntegrationTests(AzuriteFixture fixture) : IAsync
             Enabled = true
         };
 
-        using HttpResponseMessage missingUpdateResponse = await client.PutAsJsonAsync($"/api/1.0/admin/configurations/pulse/missing-{suffix}", missingRequest);
+        using HttpResponseMessage missingUpdateResponse = await client.PutAsJsonAsync($"/api/1.0/admin/configurations/pulse/missing-{suffix}", missingRequest, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, missingUpdateResponse.StatusCode);
     }
 
@@ -108,17 +108,17 @@ public sealed class AdminRoutesIntegrationTests(AzuriteFixture fixture) : IAsync
         string missingCredId = AzuriteFixture.UniqueId("missing-cred");
 
         BasicCredentialRequest createRequest = new("svc-user", "initial-secret");
-        using HttpResponseMessage createResponse = await client.PostAsJsonAsync($"/api/1.0/admin/credentials/basic/{credId}", createRequest);
+        using HttpResponseMessage createResponse = await client.PostAsJsonAsync($"/api/1.0/admin/credentials/basic/{credId}", createRequest, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, createResponse.StatusCode);
 
-        using HttpResponseMessage duplicateResponse = await client.PostAsJsonAsync($"/api/1.0/admin/credentials/basic/{credId}", createRequest);
+        using HttpResponseMessage duplicateResponse = await client.PostAsJsonAsync($"/api/1.0/admin/credentials/basic/{credId}", createRequest, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, duplicateResponse.StatusCode);
 
         BasicCredentialRequest updateRequest = new("svc-user-updated", "updated-secret");
-        using HttpResponseMessage missingUpdateResponse = await client.PutAsJsonAsync($"/api/1.0/admin/credentials/basic/{missingCredId}", updateRequest);
+        using HttpResponseMessage missingUpdateResponse = await client.PutAsJsonAsync($"/api/1.0/admin/credentials/basic/{missingCredId}", updateRequest, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, missingUpdateResponse.StatusCode);
 
-        using HttpResponseMessage existingUpdateResponse = await client.PutAsJsonAsync($"/api/1.0/admin/credentials/basic/{credId}", updateRequest);
+        using HttpResponseMessage existingUpdateResponse = await client.PutAsJsonAsync($"/api/1.0/admin/credentials/basic/{credId}", updateRequest, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, existingUpdateResponse.StatusCode);
     }
 

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Azure.Data.Tables;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -16,9 +17,9 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task StoreAsync_FirstHealthyCheck_PersistsPulseCheckResultRecentAndHeatmap()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         FakeQueueClient queueClient = new();
-        PulseStore store = CreateStore(context, queueClient);
+        PulseStore store = CreateStore(fixture, queueClient);
 
         string sqid = AzuriteFixture.UniqueId("ps");
         PulseConfiguration config = CreateConfig(sqid, "GroupA", "OrdersApi");
@@ -27,19 +28,19 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
 
         await store.StoreAsync(PulseReport.Success(config), creation, 42, CancellationToken.None);
 
-        List<Pulse> pulses = await context.Pulses.Where(x => x.Sqid == sqid).ToListAsync();
+        List<Pulse> pulses = await context.Pulses.Where(x => x.Sqid == sqid).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
         Pulse storedPulse = Assert.Single(pulses);
         Assert.Equal(PulseStates.Healthy, storedPulse.State);
         Assert.Equal(PulseReport.HealthyMessage, storedPulse.Message);
         Assert.Null(storedPulse.Error);
         Assert.Equal(42, storedPulse.LastElapsedMilliseconds);
 
-        List<Pulse> recentPulses = await context.RecentPulses.Where(x => x.Sqid == sqid).ToListAsync();
+        List<Pulse> recentPulses = await context.Pulses.Where(x => x.Sqid == sqid).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
         Pulse recentPulse = Assert.Single(recentPulses);
         Assert.Equal(storedPulse.ContinuationToken, recentPulse.ContinuationToken);
         Assert.Equal(PulseStates.Healthy, recentPulse.State);
 
-        PulseCheckResult? checkResult = await context.PulseCheckResults.FindAsync(day, sqid, CancellationToken.None);
+        PulseCheckResult? checkResult = await context.PulseCheckResults.FindAsync([day, sqid], CancellationToken.None);
         Assert.NotNull(checkResult);
         Assert.Equal(config.Group, checkResult.Group);
         Assert.Equal(config.Name, checkResult.Name);
@@ -48,14 +49,14 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
         Assert.Equal(creation.ToUnixTimeSeconds(), detail.Timestamp);
         Assert.Equal(42, detail.ElapsedMilliseconds);
 
-        Heatmap? heatmap = await context.Heatmaps.FindAsync(sqid, day, CancellationToken.None);
+        Heatmap? heatmap = await context.Heatmaps.FindAsync([sqid, day], CancellationToken.None);
         Assert.NotNull(heatmap);
         Assert.Equal(1, heatmap.Healthy);
         Assert.Equal(0, heatmap.Unhealthy);
         Assert.Equal(0, heatmap.Degraded);
         Assert.Equal(0, heatmap.TimedOut);
 
-        FailCounter? failCounter = await context.State.FindFailCounterAsync(sqid, CancellationToken.None);
+        FailCounter? failCounter = await context.FailCounters.FindAsync([FailCounter.Partition, sqid], CancellationToken.None);
         Assert.NotNull(failCounter);
         Assert.Equal(0, failCounter.Value);
 
@@ -65,10 +66,10 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task StoreAsync_StateTransitions_UpdatesPulseFailCounterHeatmapAndPostsWebhooks()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         FakeQueueClient queueClient = new();
         PulseOptions options = new() { Interval = 1, AlertThreshold = 2 };
-        PulseStore store = CreateStore(context, queueClient, options);
+        PulseStore store = CreateStore(fixture, queueClient, options);
 
         string sqid = AzuriteFixture.UniqueId("pt");
         PulseConfiguration config = CreateConfig(sqid, "Core", "PaymentsApi");
@@ -85,7 +86,7 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
         PulseReport unhealthy = PulseReport.Fail(config, "HTTP 500", "Internal Server Error");
         await store.StoreAsync(unhealthy, t2, 120, CancellationToken.None);
 
-        FailCounter? counterAfterFirstFail = await context.State.FindFailCounterAsync(sqid, CancellationToken.None);
+        FailCounter? counterAfterFirstFail = await context.FailCounters.FindAsync([FailCounter.Partition, sqid], CancellationToken.None);
         Assert.NotNull(counterAfterFirstFail);
         Assert.Equal(1, counterAfterFirstFail.Value);
 
@@ -93,7 +94,7 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
         DateTimeOffset t3 = DateTimeOffset.UtcNow;
         await store.StoreAsync(unhealthy, t3, 150, CancellationToken.None);
 
-        FailCounter? counterAtThreshold = await context.State.FindFailCounterAsync(sqid, CancellationToken.None);
+        FailCounter? counterAtThreshold = await context.FailCounters.FindAsync([FailCounter.Partition, sqid], CancellationToken.None);
         Assert.NotNull(counterAtThreshold);
         Assert.Equal(2, counterAtThreshold.Value);
 
@@ -105,11 +106,11 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
         await store.StoreAsync(PulseReport.Success(config), t4, 25, CancellationToken.None);
         DateTimeOffset after = DateTimeOffset.UtcNow;
 
-        FailCounter? counterAfterRecovery = await context.State.FindFailCounterAsync(sqid, CancellationToken.None);
+        FailCounter? counterAfterRecovery = await context.FailCounters.FindAsync([FailCounter.Partition, sqid], CancellationToken.None);
         Assert.NotNull(counterAfterRecovery);
         Assert.Equal(0, counterAfterRecovery.Value);
 
-        List<Pulse> pulses = await context.Pulses.Where(x => x.Sqid == sqid).ToListAsync();
+        List<Pulse> pulses = await context.Pulses.Where(x => x.Sqid == sqid).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(3, pulses.Count);
         Assert.Equal(PulseStates.Healthy, pulses[0].State);
         Assert.Equal(25, pulses[0].LastElapsedMilliseconds);
@@ -127,14 +128,14 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
 
         foreach (string day in days)
         {
-            Heatmap? heatmap = await context.Heatmaps.FindAsync(sqid, day, CancellationToken.None);
+            Heatmap? heatmap = await context.Heatmaps.FindAsync([sqid, day], CancellationToken.None);
             if (heatmap is not null)
             {
                 totalHealthy += heatmap.Healthy;
                 totalUnhealthy += heatmap.Unhealthy;
             }
 
-            PulseCheckResult? blobResult = await context.PulseCheckResults.FindAsync(day, sqid, CancellationToken.None);
+            PulseCheckResult? blobResult = await context.PulseCheckResults.FindAsync([day, sqid], CancellationToken.None);
             if (blobResult is not null)
             {
                 totalBlobItems += blobResult.Items.Count;
@@ -167,58 +168,16 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
     }
 
     [Fact]
-    public async Task CleanRecent_RemovesExpiredRecentPulsesAndKeepsFreshOnes()
-    {
-        PulseContext context = fixture.CreatePulseContext();
-        PulseStore store = CreateStore(context, new FakeQueueClient());
-
-        string sqid = AzuriteFixture.UniqueId("pc");
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-        DateTimeOffset expiredTime = now.AddMinutes(-(PulseContext.RecentMinutes + 30));
-        DateTimeOffset freshTime = now.AddMinutes(-5);
-
-        Pulse expiredPulse = new()
-        {
-            Sqid = sqid,
-            ContinuationToken = Pulse.CreateContinuationToken(expiredTime),
-            State = PulseStates.Healthy,
-            Message = "Expired",
-            CreationTimestamp = expiredTime,
-            LastUpdatedTimestamp = expiredTime,
-            LastElapsedMilliseconds = 10
-        };
-
-        Pulse freshPulse = new()
-        {
-            Sqid = sqid,
-            ContinuationToken = Pulse.CreateContinuationToken(freshTime),
-            State = PulseStates.Healthy,
-            Message = "Fresh",
-            CreationTimestamp = freshTime,
-            LastUpdatedTimestamp = freshTime,
-            LastElapsedMilliseconds = 15
-        };
-
-        await context.RecentPulses.UpsertEntityAsync(expiredPulse, TableUpdateMode.Replace, CancellationToken.None);
-        await context.RecentPulses.UpsertEntityAsync(freshPulse, TableUpdateMode.Replace, CancellationToken.None);
-
-        await store.CleanRecent(CancellationToken.None);
-
-        List<Pulse> remaining = await context.RecentPulses.Where(x => x.Sqid == sqid).ToListAsync();
-        Pulse kept = Assert.Single(remaining);
-        Assert.Equal(freshPulse.ContinuationToken, kept.ContinuationToken);
-        Assert.Equal("Fresh", kept.Message);
-    }
-
-    [Fact]
     public async Task CleanRecent_ArchivesPriorDayPulseAndAgentBlobsAndUpsertsHeatmap()
     {
-        PulseContext context = fixture.CreatePulseContext();
-        PulseStore store = CreateStore(context, new FakeQueueClient());
+        PulseDbContext context = fixture.CreatePulseContext();
+        PulseStore store = CreateStore(fixture, new FakeQueueClient());
 
         string pulseSqid = AzuriteFixture.UniqueId("arch-p");
         string agentSqid = AzuriteFixture.UniqueId("arch-a");
-        DateTimeOffset yesterday = DateTimeOffset.UtcNow.AddDays(-1);
+        DateTimeOffset today = DateTimeOffset.UtcNow;
+        string todayDay = today.ToString(PulseCheckResult.PartitionKeyFormat);
+        DateTimeOffset yesterday = today.AddDays(-1);
         string yesterdayDay = yesterday.ToString(PulseCheckResult.PartitionKeyFormat);
         string yesterdayYear = yesterdayDay[..4];
 
@@ -230,6 +189,7 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
             Timestamp = yesterday.AddMinutes(5).ToUnixTimeSeconds(),
             ElapsedMilliseconds = 210
         });
+        PulseCheckResult todayPulseBlob = PulseCheckResult.From(PulseReport.Success(pulseConfig), today, 33);
 
         PulseAgentConfiguration agentConfig = new()
         {
@@ -241,16 +201,23 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
         PulseAgentCheckResult dailyAgentBlob = PulseAgentCheckResult.From(
             new PulseAgentReport(agentConfig, 18.5, 256.0, 9.25),
             yesterday);
+        PulseAgentCheckResult todayAgentBlob = PulseAgentCheckResult.From(
+            new PulseAgentReport(agentConfig, 42.0, 512.0, 11.5),
+            today);
 
-        await context.PulseCheckResults.UpsertEntityAsync(dailyPulseBlob, CancellationToken.None);
-        await context.PulseAgentResults.UpsertEntityAsync(dailyAgentBlob, CancellationToken.None);
+        await context.UpsertAsync(dailyPulseBlob, CancellationToken.None);
+        await context.UpsertAsync(todayPulseBlob, CancellationToken.None);
+        await context.UpsertAsync(dailyAgentBlob, CancellationToken.None);
+        await context.UpsertAsync(todayAgentBlob, CancellationToken.None);
 
         await store.CleanRecent(CancellationToken.None);
 
-        Assert.Null(await context.PulseCheckResults.FindAsync(yesterdayDay, pulseSqid, CancellationToken.None));
-        Assert.Null(await context.PulseAgentResults.FindAsync(yesterdayDay, agentSqid, CancellationToken.None));
+        Assert.Null(await context.PulseCheckResults.FindAsync([yesterdayDay, pulseSqid], CancellationToken.None));
+        Assert.Null(await context.PulseAgentResults.FindAsync([yesterdayDay, agentSqid], CancellationToken.None));
+        Assert.NotNull(await context.PulseCheckResults.FindAsync([todayDay, pulseSqid], CancellationToken.None));
+        Assert.NotNull(await context.PulseAgentResults.FindAsync([todayDay, agentSqid], CancellationToken.None));
 
-        ArchivedPulseCheckResult? archivedPulse = await context.ArchivedPulseCheckResults.FindAsync(yesterdayYear, pulseSqid, CancellationToken.None);
+        ArchivedPulseCheckResult? archivedPulse = await context.ArchivedPulseCheckResults.FindAsync([yesterdayYear, pulseSqid], CancellationToken.None);
         Assert.NotNull(archivedPulse);
         Assert.Equal("ArchiveGroup", archivedPulse.Group);
         Assert.Equal("ArchiveApi", archivedPulse.Name);
@@ -260,7 +227,7 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
         Assert.Equal(PulseStates.Unhealthy, archivedPulse.Items[1].State);
         Assert.Equal(210, archivedPulse.Items[1].ElapsedMilliseconds);
 
-        ArchivedPulseAgentCheckResult? archivedAgent = await context.ArchivedPulseAgentResults.FindAsync(yesterdayYear, agentSqid, CancellationToken.None);
+        ArchivedPulseAgentCheckResult? archivedAgent = await context.ArchivedPulseAgentResults.FindAsync([yesterdayYear, agentSqid], CancellationToken.None);
         Assert.NotNull(archivedAgent);
         PulseAgentCheckResultDetail archivedAgentDetail = Assert.Single(archivedAgent.Items);
         Assert.Equal(18.5, archivedAgentDetail.Cpu);
@@ -268,7 +235,7 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
         Assert.Equal(9.25, archivedAgentDetail.InputOutput);
         Assert.Equal(yesterday.ToUnixTimeSeconds(), archivedAgentDetail.Timestamp);
 
-        Heatmap? heatmap = await context.Heatmaps.FindAsync(pulseSqid, yesterdayDay, CancellationToken.None);
+        Heatmap? heatmap = await context.Heatmaps.FindAsync([pulseSqid, yesterdayDay], CancellationToken.None);
         Assert.NotNull(heatmap);
         Assert.Equal(1, heatmap.Healthy);
         Assert.Equal(1, heatmap.Unhealthy);
@@ -279,8 +246,8 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task StoreAsync_PulseAgentReport_CreatesAndAppendsMetrics()
     {
-        PulseContext context = fixture.CreatePulseContext();
-        PulseStore store = CreateStore(context, new FakeQueueClient());
+        PulseDbContext context = fixture.CreatePulseContext();
+        PulseStore store = CreateStore(fixture, new FakeQueueClient());
 
         string sqid = AzuriteFixture.UniqueId("pa");
         PulseAgentConfiguration config = new()
@@ -298,7 +265,7 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
         await store.StoreAsync(new PulseAgentReport(config, 24.5, 512.0, 12.25), firstTime, CancellationToken.None);
         await store.StoreAsync(new PulseAgentReport(config, 31.0, 540.5, 18.75), secondTime, CancellationToken.None);
 
-        PulseAgentCheckResult? stored = await context.PulseAgentResults.FindAsync(day, sqid, CancellationToken.None);
+        PulseAgentCheckResult? stored = await context.PulseAgentResults.FindAsync([day, sqid], CancellationToken.None);
         Assert.NotNull(stored);
         Assert.Equal(sqid, stored.Sqid);
         Assert.Equal(2, stored.Items.Count);
@@ -315,8 +282,8 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task StoreAsync_DeploymentAgentReport_PersistsAndReadsBack()
     {
-        PulseContext context = fixture.CreatePulseContext();
-        PulseStore store = CreateStore(context, new FakeQueueClient());
+        PulseDbContext context = fixture.CreatePulseContext();
+        PulseStore store = CreateStore(fixture, new FakeQueueClient());
 
         string sqid = AzuriteFixture.UniqueId("pd");
         PulseAgentConfiguration config = new()
@@ -341,7 +308,7 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
 
         await store.StoreAsync(report, CancellationToken.None);
 
-        List<DeploymentResult> deployments = await context.Deployments.Where(x => x.Sqid == sqid).ToListAsync();
+        List<DeploymentResult> deployments = await context.Deployments.Where(x => x.Sqid == sqid).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
         DeploymentResult stored = Assert.Single(deployments);
         Assert.Equal(sqid, stored.Sqid);
         Assert.Equal(Pulse.CreateContinuationToken(start), stored.ContinuationToken);
@@ -354,11 +321,11 @@ public sealed class PulseStoreIntegrationTests(AzuriteFixture fixture)
         Assert.Equal("2026.12.23.1", stored.BuildNumber);
     }
 
-    private static PulseStore CreateStore(PulseContext context, FakeQueueClient queueClient, PulseOptions? options = null)
+    private static PulseStore CreateStore(AzuriteFixture fixture, FakeQueueClient queueClient, PulseOptions? options = null)
     {
         IOptions<PulseOptions> wrapped = Options.Create(options ?? new PulseOptions());
         WebhookService webhookService = new(new FakeQueueServiceClient(queueClient), wrapped, NullLogger<WebhookService>.Instance);
-        return new PulseStore(context, webhookService, wrapped, NullLogger<PulseStore>.Instance, TimeProvider.System);
+        return new PulseStore(fixture.ContextFactory, webhookService, wrapped, NullLogger<PulseStore>.Instance, TimeProvider.System);
     }
 
     private static PulseConfiguration CreateConfig(string sqid, string group, string name) => new()

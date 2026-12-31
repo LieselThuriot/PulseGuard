@@ -3,8 +3,7 @@ using Azure.Data.Tables;
 using Microsoft.AspNetCore.Http.HttpResults;
 using PulseGuard.Entities;
 using PulseGuard.Models.Admin;
-using TableStorage;
-using TableStorage.Linq;
+using Microsoft.EntityFrameworkCore;
 
 namespace PulseGuard.Routes.Admin;
 
@@ -12,9 +11,9 @@ internal sealed class AdminWebhookRoutes
 {
     internal static void Map(RouteGroupBuilder builder)
     {
-        builder.MapGet("", static (PulseContext context) => TypedResults.Ok(context.Webhooks.Select(x => new WebhookEntry(x.Id, x.Type, x.Group, x.Name, x.Location, x.Enabled, null))));
+        builder.MapGet("", static (PulseDbContext context) => TypedResults.Ok(context.Webhooks.Select(x => new WebhookEntry(x.Id, x.Type, x.Group, x.Name, x.Location, x.Enabled, null))));
 
-        builder.MapGet("{id}", static async Task<Results<Ok<WebhookEntry>, NotFound>> (string id, PulseContext context, CancellationToken token) =>
+        builder.MapGet("{id}", static async Task<Results<Ok<WebhookEntry>, NotFound>> (string id, PulseDbContext context, CancellationToken token) =>
         {
             var webhook = await context.Webhooks.Where(x => x.Id == id).FirstOrDefaultAsync(token);
 
@@ -29,7 +28,7 @@ internal sealed class AdminWebhookRoutes
             return TypedResults.Ok(entry);
         });
 
-        builder.MapDelete("{id}", static async Task<Results<NoContent, NotFound>> (string id, PulseContext context, ILogger<AdminWebhookRoutes> logger, CancellationToken token) =>
+        builder.MapDelete("{id}", static async Task<Results<NoContent, NotFound>> (string id, PulseDbContext context, ILogger<AdminWebhookRoutes> logger, CancellationToken token) =>
         {
             var webhook = await context.Webhooks.Where(x => x.Id == id).FirstOrDefaultAsync(token);
 
@@ -38,13 +37,14 @@ internal sealed class AdminWebhookRoutes
                 return TypedResults.NotFound();
             }
 
-            await context.Webhooks.DeleteEntityAsync(webhook, token);
+            context.Webhooks.Remove(webhook);
+            await context.SaveChangesAsync(token);
             logger.DeletedWebhookEntry(id);
 
             return TypedResults.NoContent();
         });
 
-        builder.MapPut("{id}", static async Task<Results<NoContent, NotFound, Conflict>> (string id, WebhookUpdateRequest request, PulseContext context, ILogger<AdminWebhookRoutes> logger, CancellationToken token) =>
+        builder.MapPut("{id}", static async Task<Results<NoContent, NotFound, Conflict>> (string id, WebhookUpdateRequest request, PulseDbContext context, ILogger<AdminWebhookRoutes> logger, CancellationToken token) =>
         {
             var webhook = await context.Webhooks.Where(x => x.Id == id).FirstOrDefaultAsync(token);
 
@@ -62,23 +62,24 @@ internal sealed class AdminWebhookRoutes
 
             try
             {
-                await context.Webhooks.UpdateEntityAsync(webhook, webhook.ETag, TableUpdateMode.Replace, token);
+                context.Webhooks.Update(webhook);
+                await context.SaveChangesAsync(token);
                 logger.UpdatedWebhookEntry(id);
 
                 return TypedResults.NoContent();
             }
-            catch (RequestFailedException ex) when (AdminRouteHelpers.IsStorageNotFound(ex))
+            catch (Exception ex) when (AdminRouteHelpers.IsStorageNotFound(ex))
             {
                 return TypedResults.NotFound();
             }
-            catch (RequestFailedException ex) when (AdminRouteHelpers.IsStorageConflict(ex))
+            catch (Exception ex) when (AdminRouteHelpers.IsStorageConflict(ex))
             {
                 logger.ErrorUpdatingWebhookEntry(ex, id);
                 return TypedResults.Conflict();
             }
         });
 
-        builder.MapPut("{id}/{enabled}", static async Task<Results<NoContent, NotFound, Conflict>> (string id, bool enabled, PulseContext context, ILogger<AdminWebhookRoutes> logger, CancellationToken token) =>
+        builder.MapPut("{id}/{enabled}", static async Task<Results<NoContent, NotFound, Conflict>> (string id, bool enabled, PulseDbContext context, ILogger<AdminWebhookRoutes> logger, CancellationToken token) =>
         {
             var webhook = await context.Webhooks.Where(x => x.Id == id).FirstOrDefaultAsync(token);
 
@@ -91,23 +92,24 @@ internal sealed class AdminWebhookRoutes
 
             try
             {
-                await context.Webhooks.UpdateEntityAsync(webhook, webhook.ETag, TableUpdateMode.Replace, token);
+                context.Webhooks.Update(webhook);
+                await context.SaveChangesAsync(token);
                 logger.UpdatedWebhookEntry(id);
 
                 return TypedResults.NoContent();
             }
-            catch (RequestFailedException ex) when (AdminRouteHelpers.IsStorageNotFound(ex))
+            catch (Exception ex) when (AdminRouteHelpers.IsStorageNotFound(ex))
             {
                 return TypedResults.NotFound();
             }
-            catch (RequestFailedException ex) when (AdminRouteHelpers.IsStorageConflict(ex))
+            catch (Exception ex) when (AdminRouteHelpers.IsStorageConflict(ex))
             {
                 logger.ErrorUpdatingWebhookEntry(ex, id);
                 return TypedResults.Conflict();
             }
         });
 
-        builder.MapPost("", static async Task<Results<Created, Conflict>> (WebhookCreationRequest request, PulseContext context, ILogger<AdminWebhookRoutes> logger, CancellationToken token) =>
+        builder.MapPost("", static async Task<Results<Created, Conflict>> (WebhookCreationRequest request, PulseDbContext context, ILogger<AdminWebhookRoutes> logger, CancellationToken token) =>
         {
             Webhook webhook = new()
             {
@@ -124,12 +126,13 @@ internal sealed class AdminWebhookRoutes
 
             try
             {
-                await context.Webhooks.AddEntityAsync(webhook, token);
+                context.Webhooks.Add(webhook);
+                await context.SaveChangesAsync(token);
                 logger.CreatedWebhookEntry(webhook.Id);
 
                 return TypedResults.Created();
             }
-            catch (RequestFailedException ex) when (AdminRouteHelpers.IsStorageConflict(ex))
+            catch (Exception ex) when (AdminRouteHelpers.IsStorageConflict(ex))
             {
                 logger.ErrorCreatingWebhookEntry(ex);
                 return TypedResults.Conflict();

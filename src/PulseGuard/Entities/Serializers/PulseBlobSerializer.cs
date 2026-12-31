@@ -22,7 +22,7 @@ public sealed class PulseBlobSerializer : IBlobSerializer
         @default[typeof(PulseDetailResultGroup)].CompileInPlace();
     }
 
-    public async ValueTask<T?> DeserializeAsync<T>(string _, Stream entity, CancellationToken cancellationToken) where T : IBlobEntity
+    public async ValueTask<T?> DeserializeAsync<T>(string _, Stream entity, CancellationToken cancellationToken)
     {
         if (typeof(T) == typeof(PulseCheckResult))
         {
@@ -49,7 +49,7 @@ public sealed class PulseBlobSerializer : IBlobSerializer
         return await JsonSerializer.DeserializeAsync(entity, GetTypeInfo<T>(), cancellationToken);
     }
 
-    public BinaryData Serialize<T>(string _, T entity) where T : IBlobEntity
+    public BinaryData Serialize<T>(string _, T entity)
     {
         if (entity is PulseCheckResult pulse)
         {

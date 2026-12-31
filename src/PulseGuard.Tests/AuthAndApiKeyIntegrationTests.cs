@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using PulseGuard.Entities;
@@ -15,16 +16,16 @@ public sealed class AuthAndApiKeyIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task ApiKeyService_FindValidAsync_ReadsFromTableStoragePopulatesCacheAndRejectsUnknownOrExpired()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         using MemoryCache cache = new(new MemoryCacheOptions());
-        ApiKeyService service = new(context, cache, TimeProvider.System);
+        ApiKeyService service = new(fixture.ContextFactory, cache, TimeProvider.System);
 
         (PulseApiKey validApiKey, string validKey) = ApiKeyService.Create(AzuriteFixture.UniqueId("valid-key"), validForDays: 7, TimeProvider.System);
         (PulseApiKey expiredApiKey, string expiredKey) = ApiKeyService.Create(AzuriteFixture.UniqueId("expired-key"), validForDays: 5, TimeProvider.System);
         expiredApiKey.Created = DateTimeOffset.UtcNow.AddDays(-10);
 
-        await context.Settings.AddEntityAsync(validApiKey, CancellationToken.None);
-        await context.Settings.AddEntityAsync(expiredApiKey, CancellationToken.None);
+        await context.AddEntityAsync(validApiKey, CancellationToken.None);
+        await context.AddEntityAsync(expiredApiKey, CancellationToken.None);
 
         // Cache miss -> loads valid key from Azurite and populates cache
         PulseApiKey? found = await service.FindValidAsync(validKey, CancellationToken.None);
@@ -33,7 +34,7 @@ public sealed class AuthAndApiKeyIntegrationTests(AzuriteFixture fixture)
         Assert.Equal(validApiKey.Label, found.Label);
 
         // Delete from Table Storage; subsequent call must still succeed from cache
-        await context.Settings.DeleteEntityAsync(validApiKey, CancellationToken.None);
+        await context.DeleteEntityAsync(validApiKey, CancellationToken.None);
         PulseApiKey? cached = await service.FindValidAsync(validKey, CancellationToken.None);
         Assert.NotNull(cached);
         Assert.Equal(validApiKey.Id, cached.Id);
@@ -50,12 +51,12 @@ public sealed class AuthAndApiKeyIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task AuthService_GetAsync_BasicCredentials_ReadsDecryptsAndCaches()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         using MemoryCache cache = new(new MemoryCacheOptions());
         EncryptionService encryptionService = CreateEncryptionService();
         using HttpClient httpClient = new(FakeHttpMessageHandler.Respond(HttpStatusCode.OK, "{}"));
-        using OAuth2CredentialsService oauthService = new(context, new StubHttpClientFactory(httpClient), encryptionService, TimeProvider.System);
-        using AuthService authService = new(context, oauthService, cache, encryptionService);
+        using OAuth2CredentialsService oauthService = new(fixture.ContextFactory, new StubHttpClientFactory(httpClient), encryptionService, TimeProvider.System);
+        using AuthService authService = new(fixture.ContextFactory, oauthService, cache, encryptionService);
 
         string id = AzuriteFixture.UniqueId("basic");
         BasicCredentials credentials = new()
@@ -64,7 +65,7 @@ public sealed class AuthAndApiKeyIntegrationTests(AzuriteFixture fixture)
             Username = "svc-account",
             Password = encryptionService.Encrypt("super-secret-pass")
         };
-        await context.Credentials.AddEntityAsync(credentials, CancellationToken.None);
+        await context.AddEntityAsync(credentials, CancellationToken.None);
 
         AuthHeader? header = await authService.GetAsync(CredentialType.Basic, id, CancellationToken.None);
 
@@ -72,7 +73,7 @@ public sealed class AuthAndApiKeyIntegrationTests(AzuriteFixture fixture)
         Assert.Equal(new AuthHeader("Authorization", expectedValue), header);
 
         // Delete from Table Storage; subsequent call must return cached header
-        await context.Credentials.DeleteBasicCredentialsAsync(id, CancellationToken.None);
+        await context.DeleteEntityAsync(credentials, CancellationToken.None);
         AuthHeader? cached = await authService.GetAsync(CredentialType.Basic, id, CancellationToken.None);
         Assert.Equal(header, cached);
     }
@@ -80,12 +81,12 @@ public sealed class AuthAndApiKeyIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task AuthService_GetAsync_ApiKeyCredentials_ReadsDecryptsAndCaches()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         using MemoryCache cache = new(new MemoryCacheOptions());
         EncryptionService encryptionService = CreateEncryptionService();
         using HttpClient httpClient = new(FakeHttpMessageHandler.Respond(HttpStatusCode.OK, "{}"));
-        using OAuth2CredentialsService oauthService = new(context, new StubHttpClientFactory(httpClient), encryptionService, TimeProvider.System);
-        using AuthService authService = new(context, oauthService, cache, encryptionService);
+        using OAuth2CredentialsService oauthService = new(fixture.ContextFactory, new StubHttpClientFactory(httpClient), encryptionService, TimeProvider.System);
+        using AuthService authService = new(fixture.ContextFactory, oauthService, cache, encryptionService);
 
         string id = AzuriteFixture.UniqueId("apikey");
         ApiKeyCredentials credentials = new()
@@ -94,14 +95,14 @@ public sealed class AuthAndApiKeyIntegrationTests(AzuriteFixture fixture)
             Header = "X-Service-Key",
             ApiKey = encryptionService.Encrypt("decrypted-api-key-123")
         };
-        await context.Credentials.AddEntityAsync(credentials, CancellationToken.None);
+        await context.AddEntityAsync(credentials, CancellationToken.None);
 
         AuthHeader? header = await authService.GetAsync(CredentialType.ApiKey, id, CancellationToken.None);
 
         Assert.Equal(new AuthHeader("X-Service-Key", "decrypted-api-key-123"), header);
 
         // Delete from Table Storage; subsequent call must return cached header
-        await context.Credentials.DeleteApiKeyCredentialsAsync(id, CancellationToken.None);
+        await context.DeleteEntityAsync(credentials, CancellationToken.None);
         AuthHeader? cached = await authService.GetAsync(CredentialType.ApiKey, id, CancellationToken.None);
         Assert.Equal(header, cached);
     }
@@ -109,7 +110,7 @@ public sealed class AuthAndApiKeyIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task AuthService_GetAsync_OAuth2Credentials_ReadsDecryptsFetchesTokenAndCaches()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         using MemoryCache cache = new(new MemoryCacheOptions());
         EncryptionService encryptionService = CreateEncryptionService();
 
@@ -121,8 +122,8 @@ public sealed class AuthAndApiKeyIntegrationTests(AzuriteFixture fixture)
                 MediaTypeNames.Application.Json)
         }));
         using HttpClient httpClient = new(handler);
-        using OAuth2CredentialsService oauthService = new(context, new StubHttpClientFactory(httpClient), encryptionService, TimeProvider.System);
-        using AuthService authService = new(context, oauthService, cache, encryptionService);
+        using OAuth2CredentialsService oauthService = new(fixture.ContextFactory, new StubHttpClientFactory(httpClient), encryptionService, TimeProvider.System);
+        using AuthService authService = new(fixture.ContextFactory, oauthService, cache, encryptionService);
 
         string id = AzuriteFixture.UniqueId("oauth2");
         OAuth2Credentials credentials = new()
@@ -133,7 +134,7 @@ public sealed class AuthAndApiKeyIntegrationTests(AzuriteFixture fixture)
             ClientSecret = encryptionService.Encrypt("oauth-client-secret"),
             Scopes = "api.read"
         };
-        await context.Credentials.AddEntityAsync(credentials, CancellationToken.None);
+        await context.AddEntityAsync(credentials, CancellationToken.None);
 
         AuthHeader? header = await authService.GetAsync(CredentialType.OAuth2, id, CancellationToken.None);
         AuthHeader? cached = await authService.GetAsync(CredentialType.OAuth2, id, CancellationToken.None);

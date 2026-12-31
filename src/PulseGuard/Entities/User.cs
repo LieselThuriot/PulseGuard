@@ -1,15 +1,14 @@
-﻿using TableStorage;
+﻿namespace PulseGuard.Entities;
 
-namespace PulseGuard.Entities;
-
-[TableSet(RowKey = nameof(UserId))]
-public sealed partial class User
+public sealed class User
 {
-    public partial string UserId { get; set; }
+    public const string Partition = "User";
 
-    public partial string? Nickname { get; set; }
-    public partial string? Roles { get; set; }
-    public partial DateTimeOffset? LastVisited { get; set; }
+    public string PartitionKey { get; set; } = Partition;
+    public string UserId { get; set; } = "";
+    public string? Nickname { get; set; }
+    public string? Roles { get; set; }
+    public DateTimeOffset? LastVisited { get; set; }
 
     public IEnumerable<string> GetRoles()
     {

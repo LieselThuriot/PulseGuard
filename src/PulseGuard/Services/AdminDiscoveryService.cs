@@ -33,7 +33,7 @@ public sealed class AdminDiscoveryService(
     private const string AuthorizationHeader = "Authorization";
     private const int MaxDevOpsPages = 10;
     private const int MaxDevOpsSegmentLength = 128;
-    private static readonly SearchValues<char> ForbiddenDevOpsSegmentCharacters = SearchValues.Create(@"/\?#@:%");
+    private static readonly SearchValues<char> s_forbiddenDevOpsSegmentCharacters = SearchValues.Create(@"/\?#@:%");
     private const string ArmManagementHost = "management.azure.com";
     private const string ArmDefaultScope = "https://management.azure.com/.default";
     private const string WorkspacesApiVersion = "2023-09-01";
@@ -362,7 +362,7 @@ public sealed class AdminDiscoveryService(
             && !char.IsWhiteSpace(value[^1])
             && value is not "."
             && !value.Contains("..", StringComparison.Ordinal)
-            && !value.AsSpan().ContainsAny(ForbiddenDevOpsSegmentCharacters)
+            && !value.AsSpan().ContainsAny(s_forbiddenDevOpsSegmentCharacters)
             && !value.Any(char.IsControl);
 
     internal static Uri BuildDevOpsUri(string host, string? organization, string? project, string apiPathAndQuery)

@@ -1,17 +1,17 @@
 ﻿using System.Diagnostics.CodeAnalysis;
-using TableStorage;
 
 namespace PulseGuard.Entities;
 
-[TableSet(RowKey = nameof(Id))]
-public sealed partial class OAuth2Credentials
+public sealed class OAuth2Credentials : ExternalCredential
 {
-    public partial string Id { get; set; }
+    public const string Partition = "OAuth2Credentials";
 
-    public partial string TokenEndpoint { get; set; }
-    public partial string ClientId { get; set; }
-    public partial string ClientSecret { get; set; }
-    public partial string? Scopes { get; set; }
+    public string TokenEndpoint { get; set; } = "";
+    public string ClientId { get; set; } = "";
+    public string ClientSecret { get; set; } = "";
+    public string? Scopes { get; set; }
+
+    public OAuth2Credentials() => PartitionKey = Partition;
 }
 
 internal sealed class OAuth2CredentialsComparer : IEqualityComparer<OAuth2Credentials>

@@ -1,10 +1,10 @@
-﻿using Microsoft.Extensions.Options;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PulseGuard.Entities;
 using PulseGuard.Models;
 using PulseGuard.Services;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
-using TableStorage.Linq;
 
 namespace PulseGuard.Routes;
 
@@ -15,21 +15,15 @@ public static class EventRoutes
         public void MapEvents()
         {
             RouteGroupBuilder group = builder.MapGroup("/api/1.0/pulses/events").WithTags("Events");
-
-            group.MapGet("", (IPulseRegistrationService pulseEventService, IOptions<PulseOptions> options, PulseContext context, CancellationToken token)
-                                => TypedResults.ServerSentEvents(ListenForNewPulses(options, context, pulseEventService, null, token)));
-
-            group.MapGet("application/{application}", (IPulseRegistrationService pulseEventService, IOptions<PulseOptions> options, PulseContext context, string application, CancellationToken token)
-                                => TypedResults.ServerSentEvents(ListenForNewPulses(options, context, pulseEventService, x => x.Id == application, token)));
-
-            group.MapGet("group/{group}", (IPulseRegistrationService pulseEventService, IOptions<PulseOptions> options, PulseContext context, string group, CancellationToken token)
-                                            => TypedResults.ServerSentEvents(ListenForNewPulses(options, context, pulseEventService, x => x.Group == group, token)));
+            group.MapGet("", (IPulseRegistrationService service, IOptions<PulseOptions> options, PulseDbContext context, CancellationToken token) => TypedResults.ServerSentEvents(ListenForNewPulses(options, context, service, null, token)));
+            group.MapGet("application/{application}", (IPulseRegistrationService service, IOptions<PulseOptions> options, PulseDbContext context, string application, CancellationToken token) => TypedResults.ServerSentEvents(ListenForNewPulses(options, context, service, x => x.Id == application, token)));
+            group.MapGet("group/{group}", (IPulseRegistrationService service, IOptions<PulseOptions> options, PulseDbContext context, string group, CancellationToken token) => TypedResults.ServerSentEvents(ListenForNewPulses(options, context, service, x => x.Group == group, token)));
         }
     }
 
-    private static async IAsyncEnumerable<PulseEventInfo> ListenForNewPulses(IOptions<PulseOptions> options, PulseContext context, IPulseRegistrationService pulseEventService, Func<PulseEventInfo, bool>? filter, [EnumeratorCancellation] CancellationToken token)
+    private static async IAsyncEnumerable<PulseEventInfo> ListenForNewPulses(IOptions<PulseOptions> options, PulseDbContext context, IPulseRegistrationService service, Func<PulseEventInfo, bool>? filter, [EnumeratorCancellation] CancellationToken token)
     {
-        await foreach (PulseEventInfo existingPulse in await ProcessLastEvents(options, context, token))
+        await foreach (PulseEventInfo existingPulse in ProcessLastEvents(options, context, token))
         {
             if (filter is null || filter(existingPulse))
             {
@@ -37,47 +31,37 @@ public static class EventRoutes
             }
         }
 
-        using PulseEventListener listener = filter is null
-            ? new PulseEventListener()
-            : new FilteredPulseEventListener(filter);
-
-        using IDisposable registration = pulseEventService.Listen(listener);
-
+        using PulseEventListener listener = filter is null ? new PulseEventListener() : new FilteredPulseEventListener(filter);
+        using IDisposable registration = service.Listen(listener);
         await foreach (PulseEventInfo pulseEventInfo in listener.WithCancellation(token))
         {
             yield return pulseEventInfo;
         }
     }
 
-    private static async Task<IAsyncEnumerable<PulseEventInfo>> ProcessLastEvents(IOptions<PulseOptions> options, PulseContext context, CancellationToken token)
+    private static async IAsyncEnumerable<PulseEventInfo> ProcessLastEvents(IOptions<PulseOptions> options, PulseDbContext context, [EnumeratorCancellation] CancellationToken token)
     {
         DateTimeOffset offset = DateTimeOffset.UtcNow.AddMinutes(-options.Value.Interval * 2.5);
+        var identifiers = await context.UniqueIdentifiers.ToDictionaryAsync(x => x.Id, token);
+        var pulses = await context.Pulses.Where(x => x.LastUpdatedTimestamp > offset)
+            .Select(x => new { x.Sqid, x.State, x.LastUpdatedTimestamp, x.LastElapsedMilliseconds })
+            .ToListAsync(token);
 
-        var identifiers = await context.Settings
-                                       .WhereUniqueIdentifier()
-                                       .ToDictionaryAsync(x => x.Id, cancellationToken: token);
-
-        return context.RecentPulses.Where(x => x.LastUpdatedTimestamp > offset)
-                           .SelectFields(x => new { x.Sqid, x.State, x.LastUpdatedTimestamp, x.LastElapsedMilliseconds })
-                           .Select(x => (info: identifiers.TryGetValue(x.Sqid, out UniqueIdentifier? info) ? info : null, item: x))
-                           .Where(x => x.info is not null)
-                           .GroupBy(x => (x.info!.Group, x.info.Id))
-                           .Select(x => x.OrderByDescending(y => y.item.LastUpdatedTimestamp)
-                                         .Select(x => new PulseEventInfo(x.info!.Id,
-                                                                         x.info.Group,
-                                                                         x.info.Name,
-                                                                         x.item.State,
-                                                                         x.item.LastUpdatedTimestamp,
-                                                                         x.item.LastElapsedMilliseconds.GetValueOrDefault()))
-                                         .First());
+        foreach (var pulse in pulses.GroupBy(x => x.Sqid)
+                                    .Select(x => x.OrderByDescending(y => y.LastUpdatedTimestamp).First()))
+        {
+            if (identifiers.TryGetValue(pulse.Sqid, out UniqueIdentifier? identifier))
+            {
+                yield return new PulseEventInfo(identifier.Id, identifier.Group, identifier.Name, pulse.State, pulse.LastUpdatedTimestamp, pulse.LastElapsedMilliseconds.GetValueOrDefault());
+            }
+        }
     }
 
     private sealed class FilteredPulseEventListener(Func<PulseEventInfo, bool> filter) : PulseEventListener
     {
-        private readonly Func<PulseEventInfo, bool> _filter = filter;
         public override void OnPulse(PulseEventInfo pulse)
         {
-            if (_filter(pulse))
+            if (filter(pulse))
             {
                 base.OnPulse(pulse);
             }
@@ -88,12 +72,8 @@ public static class EventRoutes
     {
         private readonly SemaphoreSlim _semaphore = new(0);
         private readonly ConcurrentQueue<PulseEventInfo> _queue = [];
-
         public void Dispose() => _semaphore.Dispose();
-
-        public IAsyncEnumerator<PulseEventInfo> GetAsyncEnumerator(CancellationToken cancellationToken)
-            => new PulseEventEnumerator(_queue, _semaphore, cancellationToken);
-
+        public IAsyncEnumerator<PulseEventInfo> GetAsyncEnumerator(CancellationToken token) => new PulseEventEnumerator(_queue, _semaphore, token);
         public virtual void OnPulse(PulseEventInfo pulse)
         {
             _queue.Enqueue(pulse);
@@ -101,33 +81,25 @@ public static class EventRoutes
         }
     }
 
-    private sealed class PulseEventEnumerator(ConcurrentQueue<PulseEventInfo> queue, SemaphoreSlim semaphore, CancellationToken cancellationToken) : IAsyncEnumerator<PulseEventInfo>
+    private sealed class PulseEventEnumerator(ConcurrentQueue<PulseEventInfo> queue, SemaphoreSlim semaphore, CancellationToken token) : IAsyncEnumerator<PulseEventInfo>
     {
-        private readonly ConcurrentQueue<PulseEventInfo> _queue = queue;
-        private readonly SemaphoreSlim _semaphore = semaphore;
-        private readonly CancellationToken _cancellationToken = cancellationToken;
-
         public PulseEventInfo Current { get; private set; } = default!;
-
         public async ValueTask<bool> MoveNextAsync()
         {
             PulseEventInfo? current;
-
             do
             {
-                if (_cancellationToken.IsCancellationRequested)
+                if (token.IsCancellationRequested)
                 {
                     return false;
                 }
 
-                await _semaphore.WaitAsync(_cancellationToken);
+                await semaphore.WaitAsync(token);
             }
-            while (!_queue.TryDequeue(out current));
-
-            Current = current!;
+            while (!queue.TryDequeue(out current));
+            Current = current;
             return true;
         }
-
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

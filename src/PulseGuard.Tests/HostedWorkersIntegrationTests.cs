@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Azure;
 using Azure.Data.Tables;
 using Azure.Storage.Queues.Models;
@@ -26,7 +27,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task PulseHostedService_SchedulesEnabledPulsesGroupsAgentsSkipsDisabledAndRunsPeriodicCleanup()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string enabledGroup = AzuriteFixture.UniqueId("sched-grp");
         string enabledName = AzuriteFixture.UniqueId("sched-en");
         string disabledName = AzuriteFixture.UniqueId("sched-dis");
@@ -98,43 +99,29 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
             Enabled = false
         };
 
-        await DeleteScheduleClaimIfExistsAsync(context);
-        await context.Configurations.UpsertEntityAsync(enabledConfig, TableUpdateMode.Replace, CancellationToken.None);
-        await context.Configurations.UpsertEntityAsync(disabledConfig, TableUpdateMode.Replace, CancellationToken.None);
-        await context.AgentConfigurations.UpsertEntityAsync(agentA1, TableUpdateMode.Replace, CancellationToken.None);
-        await context.AgentConfigurations.UpsertEntityAsync(agentA2, TableUpdateMode.Replace, CancellationToken.None);
-        await context.AgentConfigurations.UpsertEntityAsync(agentB, TableUpdateMode.Replace, CancellationToken.None);
-        await context.AgentConfigurations.UpsertEntityAsync(agentDisabled, TableUpdateMode.Replace, CancellationToken.None);
+        await DeleteScheduleClaimIfExistsAsync(fixture);
+        await context.UpsertAsync(enabledConfig, CancellationToken.None);
+        await context.UpsertAsync(disabledConfig, CancellationToken.None);
+        await context.UpsertAsync(agentA1, CancellationToken.None);
+        await context.UpsertAsync(agentA2, CancellationToken.None);
+        await context.UpsertAsync(agentB, CancellationToken.None);
+        await context.UpsertAsync(agentDisabled, CancellationToken.None);
 
-        DateTimeOffset staleTimestamp = startTime.AddMinutes(-(PulseContext.RecentMinutes + 10));
-        await context.RecentPulses.UpsertEntityAsync(new Pulse
-        {
-            Sqid = staleSqid,
-            ContinuationToken = Pulse.CreateContinuationToken(staleTimestamp),
-            State = PulseStates.Healthy,
-            CreationTimestamp = staleTimestamp,
-            LastUpdatedTimestamp = staleTimestamp
-        }, TableUpdateMode.Replace, CancellationToken.None);
-
-        await context.RecentPulses.UpsertEntityAsync(new Pulse
-        {
-            Sqid = freshSqid,
-            ContinuationToken = Pulse.CreateContinuationToken(startTime),
-            State = PulseStates.Healthy,
-            CreationTimestamp = startTime,
-            LastUpdatedTimestamp = startTime
-        }, TableUpdateMode.Replace, CancellationToken.None);
+        string staleDay = startTime.AddDays(-1).ToString(PulseCheckResult.PartitionKeyFormat);
+        string freshDay = startTime.ToString(PulseCheckResult.PartitionKeyFormat);
+        await context.UpsertAsync(CreateDailyPulseCheckResult(staleSqid, staleDay), CancellationToken.None);
+        await context.UpsertAsync(CreateDailyPulseCheckResult(freshSqid, freshDay), CancellationToken.None);
 
         FakeQueueClient queueClient = new();
         PulseOptions options = new() { Interval = 5, CleaningInterval = 3 };
         IOptions<PulseOptions> wrappedOptions = Options.Create(options);
         CheckJobQueue queue = new(new FakeQueueServiceClient(queueClient), wrappedOptions);
         WebhookService webhookService = new(new FakeQueueServiceClient(new FakeQueueClient()), wrappedOptions, NullLogger<WebhookService>.Instance);
-        PulseStore store = new(context, webhookService, wrappedOptions, NullLogger<PulseStore>.Instance, timeProvider);
-        IntervalClaimService claimService = new(context, NullLogger<IntervalClaimService>.Instance);
+        PulseStore store = new(fixture.ContextFactory, webhookService, wrappedOptions, NullLogger<PulseStore>.Instance, timeProvider);
+        IntervalClaimService claimService = new(fixture.ContextFactory, NullLogger<IntervalClaimService>.Instance);
 
         ServiceCollection sc = new();
-        sc.AddSingleton(context);
+        sc.AddSingleton(fixture.ContextFactory);
         sc.AddSingleton(claimService);
         sc.AddSingleton(store);
         await using ServiceProvider provider = sc.BuildServiceProvider();
@@ -149,11 +136,11 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         try
         {
             await service.StartAsync(CancellationToken.None);
-            await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+            await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
 
             // Tick 1: 00:05:00Z (tick % 3 == 1 -> schedules, does not clean)
             timeProvider.Advance(TimeSpan.FromMinutes(4));
-            await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+            await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
 
             TimeSpan expectedTtl = TimeSpan.FromMinutes(5);
             List<(CheckJob Job, TimeSpan? Ttl)> sent = [.. queueClient.SentMessages.Select(m =>
@@ -180,38 +167,38 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
             Assert.Equal(new CheckJobTarget(agentSqidB, agentType), separateAuthB.Targets[0]);
 
             Assert.DoesNotContain(agentJobs.SelectMany(j => j.Targets), t => t.PartitionKey == agentSqidDisabled);
-            Assert.Single(await context.RecentPulses.Where(x => x.Sqid == staleSqid).ToListAsync());
+            Assert.NotNull(await context.PulseCheckResults.FindAsync([staleDay, staleSqid], CancellationToken.None));
 
             // Tick 2: 00:10:00Z (tick % 3 == 2 -> still does not clean)
             timeProvider.Advance(TimeSpan.FromMinutes(5));
-            await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
-            Assert.Single(await context.RecentPulses.Where(x => x.Sqid == staleSqid).ToListAsync());
+            await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
+            Assert.NotNull(await context.PulseCheckResults.FindAsync([staleDay, staleSqid], CancellationToken.None));
 
-            // Tick 3: 00:15:00Z (tick % 3 == 0 -> runs CleanRecent)
+            // Tick 3: 00:15:00Z (tick % 3 == 0 -> runs CleanRecent, which archives results from days other than today)
             timeProvider.Advance(TimeSpan.FromMinutes(5));
-            await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+            await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
 
-            Assert.Empty(await context.RecentPulses.Where(x => x.Sqid == staleSqid).ToListAsync());
-            Assert.Single(await context.RecentPulses.Where(x => x.Sqid == freshSqid).ToListAsync());
+            Assert.Null(await context.PulseCheckResults.FindAsync([staleDay, staleSqid], CancellationToken.None));
+            Assert.NotNull(await context.PulseCheckResults.FindAsync([freshDay, freshSqid], CancellationToken.None));
 
             await service.StopAsync(CancellationToken.None);
         }
         finally
         {
-            await DeleteScheduleClaimIfExistsAsync(context);
-            await context.Configurations.DeleteEntityAsync(enabledConfig, CancellationToken.None);
-            await context.Configurations.DeleteEntityAsync(disabledConfig, CancellationToken.None);
-            await context.AgentConfigurations.DeleteEntityAsync(agentA1, CancellationToken.None);
-            await context.AgentConfigurations.DeleteEntityAsync(agentA2, CancellationToken.None);
-            await context.AgentConfigurations.DeleteEntityAsync(agentB, CancellationToken.None);
-            await context.AgentConfigurations.DeleteEntityAsync(agentDisabled, CancellationToken.None);
+            await DeleteScheduleClaimIfExistsAsync(fixture);
+            await context.DeleteEntityAsync(enabledConfig, CancellationToken.None);
+            await context.DeleteEntityAsync(disabledConfig, CancellationToken.None);
+            await context.DeleteEntityAsync(agentA1, CancellationToken.None);
+            await context.DeleteEntityAsync(agentA2, CancellationToken.None);
+            await context.DeleteEntityAsync(agentB, CancellationToken.None);
+            await context.DeleteEntityAsync(agentDisabled, CancellationToken.None);
         }
     }
 
     [Fact]
     public async Task CheckWorkerHostedService_ExecutesEnabledPulseWithIdentifierOverridePersistsAndDeletesMessage()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string sqid = AzuriteFixture.UniqueId("cw-sqid");
         string configGroup = AzuriteFixture.UniqueId("cw-cfg-grp");
         string configName = AzuriteFixture.UniqueId("cw-cfg-name");
@@ -219,7 +206,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         string overrideName = AzuriteFixture.UniqueId("cw-ovr-name");
         string targetUrl = $"https://worker-check.test/{sqid}/health";
 
-        await context.Configurations.UpsertEntityAsync(new PulseConfiguration
+        await context.UpsertAsync(new PulseConfiguration
         {
             Group = configGroup,
             Name = configName,
@@ -228,18 +215,18 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
             Location = targetUrl,
             Timeout = 5000,
             Enabled = true
-        }, TableUpdateMode.Replace, CancellationToken.None);
+        }, CancellationToken.None);
 
-        await context.Settings.UpsertEntityAsync(new UniqueIdentifier
+        await context.UpsertAsync(new UniqueIdentifier
         {
             Id = sqid,
             Group = overrideGroup,
             Name = overrideName
-        }, TableUpdateMode.Replace, CancellationToken.None);
+        }, CancellationToken.None);
 
         ManualTimeProvider timeProvider = new(new DateTimeOffset(2026, 6, 2, 12, 0, 0, TimeSpan.Zero));
         using FakeHttpMessageHandler httpHandler = FakeHttpMessageHandler.Respond(HttpStatusCode.OK, "ok");
-        using WorkerScopeHarness harness = CreateWorkerHarness(context, httpHandler, timeProvider);
+        using WorkerScopeHarness harness = CreateWorkerHarness(fixture, httpHandler, timeProvider);
 
         TaskCompletionSource deleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int receiveCalls = 0;
@@ -267,18 +254,18 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         using CheckWorkerHostedService worker = new(queue, harness.Services, Options.Create(options), NullLogger<CheckWorkerHostedService>.Instance, timeProvider);
 
         await worker.StartAsync(CancellationToken.None);
-        await deleted.Task.WaitAsync(s_waitTimeout);
+        await deleted.Task.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await worker.StopAsync(CancellationToken.None);
 
         CapturedRequest captured = Assert.Single(httpHandler.Requests);
         Assert.Equal(targetUrl, captured.Url);
         Assert.Equal([("msg-cw-1", "pop-cw-1")], queueClient.DeletedMessages);
 
-        Pulse persistedPulse = Assert.Single(await context.Pulses.Where(x => x.Sqid == sqid).ToListAsync());
+        Pulse persistedPulse = Assert.Single(await context.Pulses.Where(x => x.Sqid == sqid).ToListAsync(cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(PulseStates.Healthy, persistedPulse.State);
 
         string day = timeProvider.GetUtcNow().ToString(PulseCheckResult.PartitionKeyFormat);
-        PulseCheckResult? blobResult = await context.PulseCheckResults.FindAsync(day, sqid, CancellationToken.None);
+        PulseCheckResult? blobResult = await context.PulseCheckResults.FindAsync([day, sqid], CancellationToken.None);
 
         Assert.NotNull(blobResult);
         Assert.Equal(overrideGroup, blobResult.Group);
@@ -289,12 +276,12 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task CheckWorkerHostedService_SkipsDisabledPulseConfig()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string sqid = AzuriteFixture.UniqueId("cw-dis");
         string group = AzuriteFixture.UniqueId("cw-dis-grp");
         string name = AzuriteFixture.UniqueId("cw-dis-name");
 
-        await context.Configurations.UpsertEntityAsync(new PulseConfiguration
+        await context.UpsertAsync(new PulseConfiguration
         {
             Group = group,
             Name = name,
@@ -303,11 +290,11 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
             Location = "https://disabled-worker.test/health",
             Timeout = 5000,
             Enabled = false
-        }, TableUpdateMode.Replace, CancellationToken.None);
+        }, CancellationToken.None);
 
         ManualTimeProvider timeProvider = new();
         using FakeHttpMessageHandler httpHandler = FakeHttpMessageHandler.Respond(HttpStatusCode.OK, "ok");
-        using WorkerScopeHarness harness = CreateWorkerHarness(context, httpHandler, timeProvider);
+        using WorkerScopeHarness harness = CreateWorkerHarness(fixture, httpHandler, timeProvider);
 
         TaskCompletionSource deleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int receiveCalls = 0;
@@ -335,23 +322,23 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         using CheckWorkerHostedService worker = new(queue, harness.Services, Options.Create(options), NullLogger<CheckWorkerHostedService>.Instance, timeProvider);
 
         await worker.StartAsync(CancellationToken.None);
-        await deleted.Task.WaitAsync(s_waitTimeout);
+        await deleted.Task.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await worker.StopAsync(CancellationToken.None);
 
         Assert.Empty(httpHandler.Requests);
         Assert.Equal([("msg-cw-dis", "pop-cw-dis")], queueClient.DeletedMessages);
-        Assert.Empty(await context.Pulses.Where(x => x.Sqid == sqid).ToListAsync());
+        Assert.Empty(await context.Pulses.Where(x => x.Sqid == sqid).ToListAsync(cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task CheckWorkerHostedService_DeletesMessage_WhenJobExceedsIntervalTimeout()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string sqid = AzuriteFixture.UniqueId("cw-to");
         string group = AzuriteFixture.UniqueId("cw-to-grp");
         string name = AzuriteFixture.UniqueId("cw-to-name");
 
-        await context.Configurations.UpsertEntityAsync(new PulseConfiguration
+        await context.UpsertAsync(new PulseConfiguration
         {
             Group = group,
             Name = name,
@@ -360,7 +347,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
             Location = $"https://timeout-worker.test/{sqid}/health",
             Timeout = 600_000,
             Enabled = true
-        }, TableUpdateMode.Replace, CancellationToken.None);
+        }, CancellationToken.None);
 
         ManualTimeProvider timeProvider = new();
         TaskCompletionSource requestStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -370,7 +357,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
             await Task.Delay(Timeout.InfiniteTimeSpan, ct);
             return FakeHttpMessageHandler.CreateResponse(HttpStatusCode.OK, "never");
         });
-        using WorkerScopeHarness harness = CreateWorkerHarness(context, httpHandler, timeProvider);
+        using WorkerScopeHarness harness = CreateWorkerHarness(fixture, httpHandler, timeProvider);
 
         TaskCompletionSource deleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int receiveCalls = 0;
@@ -399,11 +386,11 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         using CheckWorkerHostedService worker = new(queue, harness.Services, Options.Create(options), logger, timeProvider);
 
         await worker.StartAsync(CancellationToken.None);
-        await requestStarted.Task.WaitAsync(s_waitTimeout);
+        await requestStarted.Task.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
 
         // Per-job timeout is Interval (1m) - 5s = 55s
         timeProvider.Advance(TimeSpan.FromSeconds(55));
-        await deleted.Task.WaitAsync(s_waitTimeout);
+        await deleted.Task.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await worker.StopAsync(CancellationToken.None);
 
         Assert.Equal([("msg-cw-to", "pop-cw-to")], queueClient.DeletedMessages);
@@ -414,7 +401,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task WebhookHostedService_FiltersWildcardsAndExactGroupName_SignsPayloadsAndGroupsAuth()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string testId = AzuriteFixture.UniqueId("wh-flt");
         string group = AzuriteFixture.UniqueId("Core");
         string name = AzuriteFixture.UniqueId("API");
@@ -430,7 +417,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         Webhook[] inserted = [hookAll, hookGroup, hookName, hookExact, hookOtherGroup, hookOtherName, hookWrongCase];
         foreach (Webhook hook in inserted)
         {
-            await context.Webhooks.UpsertEntityAsync(hook, TableUpdateMode.Replace, CancellationToken.None);
+            await context.UpsertAsync(hook, CancellationToken.None);
         }
 
         WebhookEvent stateEvent = new("id-state", group, name, new WebhookEventPayload("Healthy", "Unhealthy", 1700000000, 4.5, "500"));
@@ -459,7 +446,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         using HttpClient httpClient = new(httpHandler);
         using MemoryCache cache = new(new MemoryCacheOptions());
         cache.Set("auth:ApiKey:cred-1", new AuthHeader("X-Api-Key", "secret-token"));
-        using AuthService authService = new(context, null!, cache, null!);
+        using AuthService authService = new(fixture.ContextFactory, null!, cache, null!);
 
         PulseOptions options = new() { QueuePollingSeconds = 1 };
         IOptions<PulseOptions> wrappedOptions = Options.Create(options);
@@ -470,7 +457,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         using WebhookHostedService service = new(
             webhookService,
             new SingleHttpClientFactory(httpClient),
-            context,
+            fixture.ContextFactory,
             authService,
             wrappedOptions,
             logger,
@@ -479,9 +466,9 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         try
         {
             await service.StartAsync(CancellationToken.None);
-            await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+            await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
             timeProvider.Advance(TimeSpan.FromSeconds(1));
-            await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+            await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
             await service.StopAsync(CancellationToken.None);
 
             List<CapturedWebhookRequest> testRequests = [.. httpHandler.Requests.Where(r => r.Url.StartsWith($"https://hooks.test/{testId}/", StringComparison.Ordinal))];
@@ -517,7 +504,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         {
             foreach (Webhook hook in inserted)
             {
-                await context.Webhooks.DeleteEntityAsync(hook, CancellationToken.None);
+                await context.DeleteEntityAsync(hook, CancellationToken.None);
             }
         }
     }
@@ -525,7 +512,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task WebhookHostedService_HandlesNonSuccessStatusNetworkErrorsAndUnknownEventTypeWithoutThrowing()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string testId = AzuriteFixture.UniqueId("wh-err");
         string group500 = AzuriteFixture.UniqueId("grp-500");
         string groupNet = AzuriteFixture.UniqueId("grp-net");
@@ -533,8 +520,8 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
 
         Webhook hook500 = new() { Id = AzuriteFixture.UniqueId("wh-500"), Secret = "s1", Group = group500, Name = name, Location = $"https://hooks.test/{testId}/fail", Enabled = true, Type = WebhookType.ThresholdBreach };
         Webhook hookNet = new() { Id = AzuriteFixture.UniqueId("wh-net"), Secret = "s2", Group = groupNet, Name = name, Location = $"https://hooks.test/{testId}/net", Enabled = true, Type = WebhookType.ThresholdBreach };
-        await context.Webhooks.UpsertEntityAsync(hook500, TableUpdateMode.Replace, CancellationToken.None);
-        await context.Webhooks.UpsertEntityAsync(hookNet, TableUpdateMode.Replace, CancellationToken.None);
+        await context.UpsertAsync(hook500, CancellationToken.None);
+        await context.UpsertAsync(hookNet, CancellationToken.None);
 
         ThresholdWebhookEvent event500 = new("id-500", group500, name, 1700000060, 5);
         ThresholdWebhookEvent eventNet = new("id-net", groupNet, name, 1700000060, 5);
@@ -570,7 +557,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         });
         using HttpClient httpClient = new(httpHandler);
         using MemoryCache cache = new(new MemoryCacheOptions());
-        using AuthService authService = new(context, null!, cache, null!);
+        using AuthService authService = new(fixture.ContextFactory, null!, cache, null!);
 
         PulseOptions options = new() { QueuePollingSeconds = 1 };
         IOptions<PulseOptions> wrappedOptions = Options.Create(options);
@@ -581,7 +568,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         using WebhookHostedService service = new(
             webhookService,
             new SingleHttpClientFactory(httpClient),
-            context,
+            fixture.ContextFactory,
             authService,
             wrappedOptions,
             logger,
@@ -590,9 +577,9 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         try
         {
             await service.StartAsync(CancellationToken.None);
-            await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+            await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
             timeProvider.Advance(TimeSpan.FromSeconds(1));
-            await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+            await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
             await service.StopAsync(CancellationToken.None);
 
             Assert.Equal([("m-500", "p-500"), ("m-net", "p-net"), ("m-unk", "p-unk")], queueClient.DeletedMessages);
@@ -602,15 +589,15 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         }
         finally
         {
-            await context.Webhooks.DeleteEntityAsync(hook500, CancellationToken.None);
-            await context.Webhooks.DeleteEntityAsync(hookNet, CancellationToken.None);
+            await context.DeleteEntityAsync(hook500, CancellationToken.None);
+            await context.DeleteEntityAsync(hookNet, CancellationToken.None);
         }
     }
 
     [Fact]
     public async Task WebhookHostedService_DrainsAzuriteQueueLoadsEnabledWebhooksDeliversPayloadAndDeletesMessages()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string sqid = AzuriteFixture.UniqueId("wh-sqid");
         string group = AzuriteFixture.UniqueId("wh-grp");
         string name = AzuriteFixture.UniqueId("wh-name");
@@ -650,9 +637,9 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
             Type = WebhookType.All
         };
 
-        await context.Webhooks.UpsertEntityAsync(stateHook, TableUpdateMode.Replace, CancellationToken.None);
-        await context.Webhooks.UpsertEntityAsync(allHook, TableUpdateMode.Replace, CancellationToken.None);
-        await context.Webhooks.UpsertEntityAsync(disabledHook, TableUpdateMode.Replace, CancellationToken.None);
+        await context.UpsertAsync(stateHook, CancellationToken.None);
+        await context.UpsertAsync(allHook, CancellationToken.None);
+        await context.UpsertAsync(disabledHook, CancellationToken.None);
 
         PulseOptions options = new() { CreateStorageIfNotExists = true, QueuePollingSeconds = 1 };
         IOptions<PulseOptions> wrappedOptions = Options.Create(options);
@@ -688,14 +675,14 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         using HttpClient httpClient = new(httpHandler);
         using MemoryCache cache = new(new MemoryCacheOptions());
         EncryptionService encryptionService = new(Options.Create(new EncryptionOptions { Password = "test-secret", Iterations = 1000 }));
-        using OAuth2CredentialsService oauthService = new(context, new SingleHttpClientFactory(httpClient), encryptionService, TimeProvider.System);
-        using AuthService authService = new(context, oauthService, cache, encryptionService);
+        using OAuth2CredentialsService oauthService = new(fixture.ContextFactory, new SingleHttpClientFactory(httpClient), encryptionService, TimeProvider.System);
+        using AuthService authService = new(fixture.ContextFactory, oauthService, cache, encryptionService);
         ManualTimeProvider timeProvider = new();
 
         using WebhookHostedService service = new(
             webhookService,
             new SingleHttpClientFactory(httpClient),
-            context,
+            fixture.ContextFactory,
             authService,
             wrappedOptions,
             NullLogger<WebhookHostedService>.Instance,
@@ -704,9 +691,9 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         try
         {
             await service.StartAsync(CancellationToken.None);
-            await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+            await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
             timeProvider.Advance(TimeSpan.FromSeconds(1));
-            await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+            await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
             await service.StopAsync(CancellationToken.None);
 
             Assert.Contains(httpHandler.Requests, r => r.Method == HttpMethod.Post && r.Url == stateHookUrl);
@@ -723,30 +710,40 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         }
         finally
         {
-            await context.Webhooks.DeleteEntityAsync(stateHook, CancellationToken.None);
-            await context.Webhooks.DeleteEntityAsync(allHook, CancellationToken.None);
-            await context.Webhooks.DeleteEntityAsync(disabledHook, CancellationToken.None);
+            await context.DeleteEntityAsync(stateHook, CancellationToken.None);
+            await context.DeleteEntityAsync(allHook, CancellationToken.None);
+            await context.DeleteEntityAsync(disabledHook, CancellationToken.None);
         }
     }
 
     [Fact]
     public async Task PulseEventRefreshHostedService_SkipsPollingAndClearsDeduplicationState_WhenNoListenersConnected()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string sqid = AzuriteFixture.UniqueId("sse-nolisten");
         string group = AzuriteFixture.UniqueId("sse-grp");
         string name = AzuriteFixture.UniqueId("sse-name");
         DateTimeOffset t0 = new(2027, 1, 1, 0, 0, 0, TimeSpan.Zero);
         DateTimeOffset pulseTimestamp = t0.AddSeconds(5);
 
-        await context.Settings.UpsertEntityAsync(new UniqueIdentifier
+        await context.UpsertAsync(new UniqueIdentifier
         {
             Id = sqid,
             Group = group,
             Name = name
-        }, TableUpdateMode.Replace, CancellationToken.None);
+        }, CancellationToken.None);
 
-        await context.RecentPulses.UpsertEntityAsync(new Pulse
+        await context.UpsertAsync(new PulseConfiguration
+        {
+            Sqid = sqid,
+            Group = group,
+            Name = name,
+            Type = PulseCheckType.StatusCode,
+            Location = "https://example.test/health",
+            Enabled = true
+        }, CancellationToken.None);
+
+        await context.UpsertAsync(new Pulse
         {
             Sqid = sqid,
             ContinuationToken = Pulse.CreateContinuationToken(t0),
@@ -754,35 +751,35 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
             CreationTimestamp = t0,
             LastUpdatedTimestamp = pulseTimestamp,
             LastElapsedMilliseconds = 25
-        }, TableUpdateMode.Replace, CancellationToken.None);
+        }, CancellationToken.None);
 
         ManualTimeProvider timeProvider = new(t0);
         PulseEventService eventService = new(NullLogger<PulseEventService>.Instance);
-        using PulseEventRefreshHostedService service = new(context, eventService, NullLogger<PulseEventRefreshHostedService>.Instance, timeProvider);
+        using PulseEventRefreshHostedService service = new(fixture.ContextFactory, eventService, NullLogger<PulseEventRefreshHostedService>.Instance, timeProvider);
 
         await service.StartAsync(CancellationToken.None);
-        await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+        await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
 
         // Tick 1 with listener connected populates deduplication state
         RecordingPulseListener firstListener = new();
         using (eventService.Listen(firstListener))
         {
             timeProvider.Advance(TimeSpan.FromSeconds(15));
-            await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+            await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         }
 
         Assert.Single(firstListener.Events, e => e.Id == sqid);
 
         // Tick 2 with no listeners skips polling and clears deduplication state
         timeProvider.Advance(TimeSpan.FromSeconds(15));
-        await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+        await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
 
         // Tick 3 with a new listener re-emits the same unchanged pulse because deduplication state was cleared
         RecordingPulseListener secondListener = new();
         using (eventService.Listen(secondListener))
         {
             timeProvider.Advance(TimeSpan.FromSeconds(15));
-            await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+            await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         }
 
         await service.StopAsync(CancellationToken.None);
@@ -798,7 +795,7 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
     [Fact]
     public async Task PulseEventRefreshHostedService_PollsResolvesIdentifierDeduplicatesUnchangedAndNotifiesOnUpdate()
     {
-        PulseContext context = fixture.CreatePulseContext();
+        PulseDbContext context = fixture.CreatePulseContext();
         string sqid = AzuriteFixture.UniqueId("sse-poll");
         string group = AzuriteFixture.UniqueId("sse-grp");
         string name = AzuriteFixture.UniqueId("sse-name");
@@ -806,14 +803,24 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         DateTimeOffset firstTimestamp = t0.AddSeconds(5);
         string continuationToken = Pulse.CreateContinuationToken(t0);
 
-        await context.Settings.UpsertEntityAsync(new UniqueIdentifier
+        await context.UpsertAsync(new UniqueIdentifier
         {
             Id = sqid,
             Group = group,
             Name = name
-        }, TableUpdateMode.Replace, CancellationToken.None);
+        }, CancellationToken.None);
 
-        await context.RecentPulses.UpsertEntityAsync(new Pulse
+        await context.UpsertAsync(new PulseConfiguration
+        {
+            Sqid = sqid,
+            Group = group,
+            Name = name,
+            Type = PulseCheckType.StatusCode,
+            Location = "https://example.test/health",
+            Enabled = true
+        }, CancellationToken.None);
+
+        await context.UpsertAsync(new Pulse
         {
             Sqid = sqid,
             ContinuationToken = continuationToken,
@@ -821,20 +828,20 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
             CreationTimestamp = t0,
             LastUpdatedTimestamp = firstTimestamp,
             LastElapsedMilliseconds = 42
-        }, TableUpdateMode.Replace, CancellationToken.None);
+        }, CancellationToken.None);
 
         ManualTimeProvider timeProvider = new(t0);
         PulseEventService eventService = new(NullLogger<PulseEventService>.Instance);
         RecordingPulseListener listener = new();
         using IDisposable subscription = eventService.Listen(listener);
-        using PulseEventRefreshHostedService service = new(context, eventService, NullLogger<PulseEventRefreshHostedService>.Instance, timeProvider);
+        using PulseEventRefreshHostedService service = new(fixture.ContextFactory, eventService, NullLogger<PulseEventRefreshHostedService>.Instance, timeProvider);
 
         await service.StartAsync(CancellationToken.None);
-        await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+        await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
 
         // Tick 1: notifies listener with resolved UniqueIdentifier
         timeProvider.Advance(TimeSpan.FromSeconds(15));
-        await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+        await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
 
         PulseEventInfo firstEvent = Assert.Single(listener.Events, e => e.Id == sqid);
         Assert.Equal(group, firstEvent.Group);
@@ -845,12 +852,12 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
 
         // Tick 2: unchanged pulse is not re-notified
         timeProvider.Advance(TimeSpan.FromSeconds(15));
-        await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+        await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         Assert.Single(listener.Events, e => e.Id == sqid);
 
         // Update pulse with newer LastUpdatedTimestamp
         DateTimeOffset updatedTimestamp = t0.AddSeconds(35);
-        await context.RecentPulses.UpsertEntityAsync(new Pulse
+        await context.UpsertAsync(new Pulse
         {
             Sqid = sqid,
             ContinuationToken = continuationToken,
@@ -858,11 +865,11 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
             CreationTimestamp = t0,
             LastUpdatedTimestamp = updatedTimestamp,
             LastElapsedMilliseconds = 123
-        }, TableUpdateMode.Replace, CancellationToken.None);
+        }, CancellationToken.None);
 
         // Tick 3: updated pulse notifies listener again
         timeProvider.Advance(TimeSpan.FromSeconds(15));
-        await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+        await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
 
         await service.StopAsync(CancellationToken.None);
 
@@ -873,12 +880,22 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         Assert.Equal(123, matching[1].ElapsedMilliseconds);
     }
 
-    private static async Task DeleteScheduleClaimIfExistsAsync(PulseContext context)
+    private static PulseCheckResult CreateDailyPulseCheckResult(string sqid, string day) => new()
     {
-        IntervalClaim? existing = await context.State.FindIntervalClaimAsync("schedule", CancellationToken.None);
+        Day = day,
+        Sqid = sqid,
+        Group = "daily-group",
+        Name = "daily-name",
+        Items = [new() { State = PulseStates.Healthy, Timestamp = 1700000000, ElapsedMilliseconds = 5 }]
+    };
+
+    private static async Task DeleteScheduleClaimIfExistsAsync(AzuriteFixture fixture)
+    {
+        await using PulseDbContext context = await fixture.ContextFactory.CreateDbContextAsync(CancellationToken.None);
+        IntervalClaim? existing = await context.IntervalClaims.FindAsync([IntervalClaim.Partition, "schedule"], CancellationToken.None);
         if (existing is not null)
         {
-            await context.State.DeleteEntityAsync(existing, CancellationToken.None);
+            await context.DeleteEntityAsync(existing, CancellationToken.None);
         }
     }
 
@@ -888,24 +905,24 @@ public sealed class HostedWorkersIntegrationTests(AzuriteFixture fixture)
         return QueuesModelFactory.QueueMessage(messageId, popReceipt, BinaryData.FromString(json), 1);
     }
 
-    private static WorkerScopeHarness CreateWorkerHarness(PulseContext context, FakeHttpMessageHandler handler, TimeProvider timeProvider)
+    private static WorkerScopeHarness CreateWorkerHarness(AzuriteFixture fixture, FakeHttpMessageHandler handler, TimeProvider timeProvider)
     {
         HttpClient httpClient = new(handler);
         MemoryCache cache = new(new MemoryCacheOptions());
         EncryptionService encryptionService = new(Options.Create(new EncryptionOptions { Password = "test-secret", Iterations = 1000 }));
-        OAuth2CredentialsService oauthService = new(context, new SingleHttpClientFactory(httpClient), encryptionService, timeProvider);
-        AuthService authService = new(context, oauthService, cache, encryptionService);
+        OAuth2CredentialsService oauthService = new(fixture.ContextFactory, new SingleHttpClientFactory(httpClient), encryptionService, timeProvider);
+        AuthService authService = new(fixture.ContextFactory, oauthService, cache, encryptionService);
 
         IOptions<PulseOptions> pulseOptions = Options.Create(new PulseOptions());
         WebhookService webhookService = new(new FakeQueueServiceClient(new FakeQueueClient()), pulseOptions, NullLogger<WebhookService>.Instance);
-        PulseStore store = new(context, webhookService, pulseOptions, NullLogger<PulseStore>.Instance, timeProvider);
+        PulseStore store = new(fixture.ContextFactory, webhookService, pulseOptions, NullLogger<PulseStore>.Instance, timeProvider);
 
         PulseCheckFactory checkFactory = new(httpClient, NullLogger<PulseCheck>.Instance);
         AgentCheckFactory agentFactory = new(httpClient, null!, null!, NullLogger<AgentCheck>.Instance);
         PulseCheckExecutor executor = new(store, authService, checkFactory, agentFactory, NullLogger<PulseCheckExecutor>.Instance, timeProvider);
 
         ServiceCollection services = new();
-        services.AddSingleton(context);
+        services.AddSingleton(fixture.ContextFactory);
         services.AddSingleton(executor);
         ServiceProvider provider = services.BuildServiceProvider();
 

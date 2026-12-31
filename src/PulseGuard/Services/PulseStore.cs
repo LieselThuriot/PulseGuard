@@ -1,15 +1,15 @@
 ﻿using Azure;
-using Azure.Data.Tables;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using PulseGuard.Entities;
 using PulseGuard.Models;
-using TableStorage.Linq;
+using TableStorage.Blobs.EntityFrameworkCore;
 
 namespace PulseGuard.Services;
 
-public sealed class PulseStore(PulseContext context, WebhookService webhookService, IOptions<PulseOptions> options, ILogger<PulseStore> logger, TimeProvider timeProvider)
+public sealed class PulseStore(IDbContextFactory<PulseDbContext> contextFactory, WebhookService webhookService, IOptions<PulseOptions> options, ILogger<PulseStore> logger, TimeProvider timeProvider)
 {
-    private readonly PulseContext _context = context;
+    private readonly IDbContextFactory<PulseDbContext> _contextFactory = contextFactory;
     private readonly WebhookService _webhookService = webhookService;
     private readonly PulseOptions _options = options.Value;
     private readonly ILogger _logger = logger;
@@ -19,20 +19,16 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
     {
         _logger.StoringPulseReport(report.Options.Sqid, report.Options.Name);
 
-        return Task.WhenAll(
-            StoreBlobsAsync(report, creation, elapsedMilliseconds, token),
-            StoreTablesAsync(report, creation, elapsedMilliseconds, token)
-        );
+        return Task.WhenAll(StoreBlobsAsync(report, creation, elapsedMilliseconds, token), StoreTablesAsync(report, creation, elapsedMilliseconds, token));
     }
 
     private async Task StoreTablesAsync(PulseReport report, DateTimeOffset creation, long elapsedMilliseconds, CancellationToken token)
     {
         try
         {
+            await using PulseDbContext context = await _contextFactory.CreateDbContextAsync(token);
             DateTimeOffset start = creation.AddMinutes(_options.Interval * -3);
-
-            var pulse = await _context.Pulses.Where(x => x.Sqid == report.Options.Sqid).FirstOrDefaultAsync(token);
-
+            Pulse? pulse = await context.Pulses.Where(x => x.Sqid == report.Options.Sqid).FirstOrDefaultAsync(token);
             Task? webhookTask = null;
 
             if (pulse is null || pulse.LastUpdatedTimestamp < start)
@@ -45,30 +41,27 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
                 _logger.UpdatingExistingPulse(report.Options.Sqid, report.Options.Name);
                 pulse.LastUpdatedTimestamp = creation;
             }
-            else // State, message or error has changed
+            else
             {
-                var oldPulse = pulse;
-
+                Pulse oldPulse = pulse;
                 _logger.UpdatingExistingPulseDueToStateChange(report.Options.Sqid, report.Options.Name);
                 PulseMetrics.RecordStateChange(report.State);
                 pulse.LastUpdatedTimestamp = creation;
-
-                await _context.Pulses.UpdateEntityAsync(pulse, ETag.All, TableUpdateMode.Replace, token);
-                await _context.RecentPulses.UpdateEntityAsync(pulse, ETag.All, TableUpdateMode.Replace, token);
+                context.Pulses.Update(pulse);
+                await context.SaveChangesAsync(token);
+                context.ChangeTracker.Clear();
 
                 _logger.CreatingNewPulseForName(report.Options.Name);
                 pulse = Pulse.From(report, creation);
-
                 webhookTask = _webhookService.PostAsync(oldPulse, pulse, report.Options, token);
             }
 
             pulse.LastElapsedMilliseconds = elapsedMilliseconds;
+            await context.UpsertAsync(pulse, token);
+            context.ChangeTracker.Clear();
 
-            await _context.Pulses.UpsertEntityAsync(pulse, TableUpdateMode.Replace, token);
-            await _context.RecentPulses.UpsertEntityAsync(pulse, TableUpdateMode.Replace, token);
-
-            await TrackFailures(report, pulse, token);
-            await TrackHeatmap(pulse, token);
+            await TrackFailuresAsync(context, report, pulse, token);
+            await TrackHeatmapAsync(context, pulse, token);
 
             if (webhookTask is not null)
             {
@@ -81,38 +74,28 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
         }
     }
 
-    private async Task TrackHeatmap(Pulse pulse, CancellationToken token)
+    private static async Task TrackHeatmapAsync(PulseDbContext context, Pulse pulse, CancellationToken token)
     {
         string day = pulse.LastUpdatedTimestamp.ToString(PulseCheckResult.PartitionKeyFormat);
-        Heatmap heatmap = await _context.Heatmaps.FindAsync(pulse.Sqid, day, token) ?? new Heatmap()
-        {
-            Sqid = pulse.Sqid,
-            Day = day
-        };
-
+        Heatmap heatmap = await context.Heatmaps.FindAsync([pulse.Sqid, day], token) ?? new Heatmap { Sqid = pulse.Sqid, Day = day };
         heatmap.Increment(pulse.State);
-
-        await _context.Heatmaps.UpsertEntityAsync(heatmap, TableUpdateMode.Replace, token);
+        await context.UpsertAsync(heatmap, token);
     }
 
-    private async Task TrackFailures(PulseReport report, Pulse pulse, CancellationToken token)
+    private async Task TrackFailuresAsync(PulseDbContext context, PulseReport report, Pulse pulse, CancellationToken token)
     {
-        FailCounter pulseCounter = await _context.State.FindFailCounterAsync(report.Options.Sqid, token) ?? new FailCounter()
+        FailCounter pulseCounter = await context.FailCounters.FindAsync([FailCounter.Partition, report.Options.Sqid], token) ?? new FailCounter
         {
-            ETag = ETag.All,
             Sqid = report.Options.Sqid,
             Value = 0
         };
 
         pulseCounter.Value = report.State is PulseStates.Healthy ? 0 : pulseCounter.Value + 1;
+        await context.UpsertAsync(pulseCounter, token);
 
-        await _context.State.UpsertEntityAsync(pulseCounter, TableUpdateMode.Replace, token);
-
-        //Todo : Calculate based on percentage of last X checks instead of absolute count
         if (_options.AlertThreshold > 0 && pulseCounter.Value == _options.AlertThreshold)
         {
             DateTimeOffset since = _timeProvider.GetUtcNow().AddMinutes(-_options.Interval * pulseCounter.Value);
-
             _logger.PulseReachedAlertThreshold(report.Options.Sqid, pulseCounter.Value, since);
             PulseMetrics.RecordAlertThreshold();
             await _webhookService.PostAsync(pulse, since, pulseCounter.Value, report.Options, token);
@@ -121,31 +104,48 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
 
     private async Task StoreBlobsAsync(PulseReport report, DateTimeOffset creation, long elapsedMilliseconds, CancellationToken token)
     {
+        (string partition, string row, BinaryData data) = PulseCheckResult.GetAppendValue(report, creation, elapsedMilliseconds);
+        await using PulseDbContext context = await _contextFactory.CreateDbContextAsync(token);
+
         try
         {
-            (string partition, string row, BinaryData data) = PulseCheckResult.GetAppendValue(report, creation, elapsedMilliseconds);
-            await _context.PulseCheckResults.AppendAsync(partition, row, data.ToStream(), token);
+            try
+            {
+                await context.PulseCheckResults.AppendAsync(partition, row, data, cancellationToken: token);
+            }
+            catch (RequestFailedException ex) when (ex.Status == 404)
+            {
+                await context.UpsertAsync(PulseCheckResult.From(report, creation, elapsedMilliseconds), token);
+            }
         }
         catch (Exception e)
         {
             _logger.FailedToAppendPulseCheckResult(e, report.Options.Sqid, report.Options.Name);
-            await _context.PulseCheckResults.UpsertEntityAsync(PulseCheckResult.From(report, creation, elapsedMilliseconds), token);
+            await context.UpsertAsync(PulseCheckResult.From(report, creation, elapsedMilliseconds), token);
         }
     }
 
     public async Task StoreAsync(PulseAgentReport report, DateTimeOffset creation, CancellationToken token)
     {
         _logger.StoringAgentReport(report.Options.Sqid, report.Options.Type);
+        (string partition, string row, BinaryData data) = PulseAgentCheckResult.GetAppendValue(report, creation);
+        await using PulseDbContext context = await _contextFactory.CreateDbContextAsync(token);
 
         try
         {
-            (string partition, string row, BinaryData data) = PulseAgentCheckResult.GetAppendValue(report, creation);
-            await _context.PulseAgentResults.AppendAsync(partition, row, data.ToStream(), token);
+            try
+            {
+                await context.PulseAgentResults.AppendAsync(partition, row, data, cancellationToken: token);
+            }
+            catch (RequestFailedException ex) when (ex.Status == 404)
+            {
+                await context.UpsertAsync(PulseAgentCheckResult.From(report, creation), token);
+            }
         }
         catch (Exception e)
         {
             _logger.FailedToAppendAgentResult(e, report.Options.Sqid, report.Options.Type);
-            await _context.PulseAgentResults.UpsertEntityAsync(PulseAgentCheckResult.From(report, creation), token);
+            await context.UpsertAsync(PulseAgentCheckResult.From(report, creation), token);
         }
     }
 
@@ -154,6 +154,7 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
         _logger.StoringDeploymentAgentReport(report.Options.Sqid, report.Options.Type);
         try
         {
+            await using PulseDbContext context = await _contextFactory.CreateDbContextAsync(token);
             DeploymentResult deployment = new()
             {
                 Sqid = report.Options.Sqid,
@@ -167,7 +168,7 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
                 BuildNumber = report.BuildNumber
             };
 
-            await _context.Deployments.UpsertEntityAsync(deployment, token);
+            await context.UpsertAsync(deployment, token);
         }
         catch (Exception e)
         {
@@ -175,59 +176,30 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
         }
     }
 
-    public Task CleanRecent(CancellationToken token)
-    {
-        Task cleanRecent = CleanRecentTable(token);
-        Task cleanPulses = CleanPulseChecks(token);
-        Task cleanAgents = CleanAgentResults(token);
+    public Task CleanRecent(CancellationToken token) => Task.WhenAll(CleanPulseChecksAsync(token), CleanAgentResultsAsync(token));
 
-        return Task.WhenAll(cleanRecent, cleanPulses, cleanAgents);
-    }
-
-    private async Task CleanRecentTable(CancellationToken token)
-    {
-        try
-        {
-            DateTimeOffset now = _timeProvider.GetUtcNow();
-            DateTimeOffset recent = now.AddMinutes(-PulseContext.RecentMinutes);
-            await _context.RecentPulses.Where(x => x.LastUpdatedTimestamp < recent).BatchDeleteAsync(token);
-        }
-        catch (Exception e)
-        {
-            _logger.FailedToCleanRecentPulses(e);
-        }
-    }
-
-    private async Task CleanPulseChecks(CancellationToken token)
+    private async Task CleanPulseChecksAsync(CancellationToken token)
     {
         try
         {
             string today = _timeProvider.GetUtcNow().ToString(PulseCheckResult.PartitionKeyFormat);
+            await using PulseDbContext context = await _contextFactory.CreateDbContextAsync(token);
+            List<PulseCheckResult> pulses = await context.PulseCheckResults.Where(x => string.Compare(x.Day, today) < 0).ToListAsync(token);
 
-            await foreach (PulseCheckResult pulse in _context.PulseCheckResults.Where(x => x.Day != today).WithCancellation(token))
+            foreach (PulseCheckResult pulse in pulses)
             {
                 try
                 {
                     string year = pulse.Day[..4];
-                    string sqid = pulse.Sqid;
-
-                    _logger.CleaningUpPulseCheckResult(sqid, pulse.Day, year);
-
-                    ArchivedPulseCheckResult? archive = await _context.ArchivedPulseCheckResults.FindAsync(year, sqid, token);
-
-                    archive ??= new()
-                    {
-                        Year = year,
-                        Sqid = sqid,
-                        Items = []
-                    };
-
+                    _logger.CleaningUpPulseCheckResult(pulse.Sqid, pulse.Day, year);
+                    ArchivedPulseCheckResult? archive = await context.ArchivedPulseCheckResults.FindAsync([year, pulse.Sqid], token);
+                    archive ??= new() { Year = year, Sqid = pulse.Sqid, Items = [] };
                     archive.Group = pulse.Group;
                     archive.Name = pulse.Name;
                     archive.Items.AddRange(pulse.Items);
-
-                    await _context.ArchivedPulseCheckResults.UpsertEntityAsync(archive, CancellationToken.None);
-                    await _context.PulseCheckResults.DeleteEntityAsync(pulse, CancellationToken.None);
+                    await context.UpsertAsync(archive, token);
+                    context.ChangeTracker.Clear();
+                    await context.DeleteIfExistsAsync(pulse, CancellationToken.None);
                 }
                 catch (Exception innerEx)
                 {
@@ -236,8 +208,7 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
 
                 try
                 {
-                    var heatmap = Heatmap.From(pulse);
-                    await _context.Heatmaps.UpsertEntityAsync(heatmap, CancellationToken.None);
+                    await context.UpsertAsync(Heatmap.From(pulse), CancellationToken.None);
                 }
                 catch (Exception innerEx)
                 {
@@ -251,34 +222,26 @@ public sealed class PulseStore(PulseContext context, WebhookService webhookServi
         }
     }
 
-    private async Task CleanAgentResults(CancellationToken token)
+    private async Task CleanAgentResultsAsync(CancellationToken token)
     {
         try
         {
             string today = _timeProvider.GetUtcNow().ToString(PulseAgentCheckResult.PartitionKeyFormat);
+            await using PulseDbContext context = await _contextFactory.CreateDbContextAsync(token);
+            List<PulseAgentCheckResult> pulses = await context.PulseAgentResults.Where(x => string.Compare(x.Day, today) < 0).ToListAsync(token);
 
-            await foreach (PulseAgentCheckResult pulse in _context.PulseAgentResults.Where(x => x.Day != today).WithCancellation(token))
+            foreach (PulseAgentCheckResult pulse in pulses)
             {
                 try
                 {
                     string year = pulse.Day[..4];
-                    string sqid = pulse.Sqid;
-
-                    _logger.CleaningUpPulseAgentResult(sqid, pulse.Day, year);
-
-                    ArchivedPulseAgentCheckResult? archive = await _context.ArchivedPulseAgentResults.FindAsync(year, sqid, token);
-
-                    archive ??= new()
-                    {
-                        Year = year,
-                        Sqid = sqid,
-                        Items = []
-                    };
-
+                    _logger.CleaningUpPulseAgentResult(pulse.Sqid, pulse.Day, year);
+                    ArchivedPulseAgentCheckResult? archive = await context.ArchivedPulseAgentResults.FindAsync([year, pulse.Sqid], token);
+                    archive ??= new() { Year = year, Sqid = pulse.Sqid, Items = [] };
                     archive.Items.AddRange(pulse.Items);
-
-                    await _context.ArchivedPulseAgentResults.UpsertEntityAsync(archive, CancellationToken.None);
-                    await _context.PulseAgentResults.DeleteEntityAsync(pulse, CancellationToken.None);
+                    await context.UpsertAsync(archive, token);
+                    context.ChangeTracker.Clear();
+                    await context.DeleteIfExistsAsync(pulse, CancellationToken.None);
                 }
                 catch (Exception innerEx)
                 {

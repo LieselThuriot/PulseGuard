@@ -13,7 +13,7 @@ namespace PulseGuard.Infrastructure;
 internal static class HttpClientSetup
 {
     private const int MaxConnectionsPerServer = 25;
-    private static readonly TimeSpan PooledConnectionLifetime = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan s_pooledConnectionLifetime = TimeSpan.FromMinutes(2);
 
     public static void ConfigurePulseHttpClients(this IServiceCollection services)
     {
@@ -126,7 +126,7 @@ internal static class HttpClientSetup
     private static SocketsHttpHandler CreateSocketsHttpHandler() => new()
     {
         MaxConnectionsPerServer = MaxConnectionsPerServer,
-        PooledConnectionLifetime = PooledConnectionLifetime
+        PooledConnectionLifetime = s_pooledConnectionLifetime
     };
 
     private static void ConfigureSocketRetry(ResiliencePipelineBuilder<HttpResponseMessage> builder)

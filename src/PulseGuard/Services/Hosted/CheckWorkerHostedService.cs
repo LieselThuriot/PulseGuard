@@ -1,7 +1,7 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using PulseGuard.Entities;
 using PulseGuard.Models;
-using TableStorage.Linq;
 
 namespace PulseGuard.Services.Hosted;
 
@@ -125,19 +125,20 @@ public sealed class CheckWorkerHostedService(CheckJobQueue jobs, IServiceProvide
     private async Task ExecuteAsync(CheckJob job, CancellationToken token)
     {
         using IServiceScope scope = _services.CreateScope();
-        PulseContext context = scope.ServiceProvider.GetRequiredService<PulseContext>();
+        IDbContextFactory<PulseDbContext> contextFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<PulseDbContext>>();
+        await using PulseDbContext context = await contextFactory.CreateDbContextAsync(token);
         PulseCheckExecutor executor = scope.ServiceProvider.GetRequiredService<PulseCheckExecutor>();
 
         if (job.Kind is CheckJobKind.Pulse)
         {
             CheckJobTarget target = job.Targets[0];
-            PulseConfiguration? config = await context.Configurations.FindAsync(target.PartitionKey, target.RowKey, token);
+            PulseConfiguration? config = await context.Configurations.FindAsync([target.PartitionKey, target.RowKey], token);
             if (config is not { Enabled: true } || string.IsNullOrEmpty(config.Sqid))
             {
                 return;
             }
 
-            UniqueIdentifier? identifier = await context.Settings.FindUniqueIdentifierAsync(config.Sqid, token);
+            UniqueIdentifier? identifier = await context.UniqueIdentifiers.FindAsync([UniqueIdentifier.Partition, config.Sqid], token);
             if (identifier is not null)
             {
                 config.Group = identifier.Group;
@@ -151,7 +152,7 @@ public sealed class CheckWorkerHostedService(CheckJobQueue jobs, IServiceProvide
             List<PulseAgentConfiguration> configs = [with(job.Targets.Count)];
             foreach (CheckJobTarget target in job.Targets)
             {
-                PulseAgentConfiguration? config = await context.AgentConfigurations.FindAsync(target.PartitionKey, target.RowKey, token);
+                PulseAgentConfiguration? config = await context.AgentConfigurations.FindAsync([target.PartitionKey, target.RowKey], token);
                 if (config is { Enabled: true })
                 {
                     configs.Add(config);

@@ -12,13 +12,13 @@ public sealed class ApiCompositionIntegrationTests(AzuriteFixture fixture) : IAs
 {
     private WebApplicationFactory<Program>? _factory;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync()
     {
         _factory = fixture.CreateWebApplicationFactory();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_factory is not null)
         {
@@ -31,7 +31,7 @@ public sealed class ApiCompositionIntegrationTests(AzuriteFixture fixture) : IAs
     {
         using HttpClient client = _factory!.CreateClient();
 
-        using HttpResponseMessage response = await client.GetAsync(HealthCheckSetup.WarmupPath);
+        using HttpResponseMessage response = await client.GetAsync(HealthCheckSetup.WarmupPath, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.TryGetValues(HeaderNames.ContentSecurityPolicy, out IEnumerable<string>? cspValues));
@@ -43,7 +43,7 @@ public sealed class ApiCompositionIntegrationTests(AzuriteFixture fixture) : IAs
     {
         using HttpClient client = _factory!.CreateClient();
 
-        using HttpResponseMessage response = await client.GetAsync("/api/1.0/user");
+        using HttpResponseMessage response = await client.GetAsync("/api/1.0/user", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.NotNull(response.Headers.CacheControl);
@@ -57,10 +57,10 @@ public sealed class ApiCompositionIntegrationTests(AzuriteFixture fixture) : IAs
     {
         using HttpClient client = _factory!.CreateClient();
 
-        using HttpResponseMessage response = await client.GetAsync("/api/1.0/pulses");
+        using HttpResponseMessage response = await client.GetAsync("/api/1.0/pulses", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        string body = await response.Content.ReadAsStringAsync();
+        string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         using JsonDocument doc = JsonDocument.Parse(body);
         Assert.Equal(JsonValueKind.Array, doc.RootElement.ValueKind);
     }

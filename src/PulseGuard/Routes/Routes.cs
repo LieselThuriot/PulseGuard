@@ -1,4 +1,4 @@
-﻿using Microsoft.Net.Http.Headers;
+using Microsoft.Net.Http.Headers;
 using PulseGuard.Infrastructure;
 using Scalar.AspNetCore;
 using System.Net.Mime;

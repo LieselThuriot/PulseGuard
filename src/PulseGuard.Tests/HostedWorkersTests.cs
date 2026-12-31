@@ -50,7 +50,7 @@ public sealed class HostedWorkersTests
         using CheckWorkerHostedService worker = new(queue, services, Options.Create(options), NullLogger<CheckWorkerHostedService>.Instance, timeProvider);
 
         await worker.StartAsync(CancellationToken.None);
-        await deleted.Task.WaitAsync(s_waitTimeout);
+        await deleted.Task.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await worker.StopAsync(CancellationToken.None);
 
         Assert.False(scopeCreated);
@@ -99,10 +99,10 @@ public sealed class HostedWorkersTests
         using CheckWorkerHostedService worker = new(queue, services, Options.Create(options), NullLogger<CheckWorkerHostedService>.Instance, timeProvider);
 
         await worker.StartAsync(CancellationToken.None);
-        await scopeEntered.Task.WaitAsync(s_waitTimeout);
+        await scopeEntered.Task.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await worker.StopAsync(CancellationToken.None);
         allowScopeExit.Set();
-        await released.Task.WaitAsync(s_waitTimeout);
+        await released.Task.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
 
         Assert.Empty(queueClient.DeletedMessages);
         Assert.Equal([("m-rel", "p-rel", TimeSpan.Zero)], queueClient.UpdatedMessages);
@@ -145,10 +145,10 @@ public sealed class HostedWorkersTests
         using CheckWorkerHostedService worker = new(queue, services, Options.Create(options), logger, timeProvider);
 
         await worker.StartAsync(CancellationToken.None);
-        await scopeEntered.Task.WaitAsync(s_waitTimeout);
+        await scopeEntered.Task.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await worker.StopAsync(CancellationToken.None);
         allowScopeExit.Set();
-        await errorLogged.WaitAsync(s_waitTimeout);
+        await errorLogged.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
 
         Assert.Single(logger.Entries, e => e.Level == LogLevel.Error);
     }
@@ -187,7 +187,7 @@ public sealed class HostedWorkersTests
         using CheckWorkerHostedService worker = new(queue, services, Options.Create(options), logger, timeProvider);
 
         await worker.StartAsync(CancellationToken.None);
-        await deleted.Task.WaitAsync(s_waitTimeout);
+        await deleted.Task.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await worker.StopAsync(CancellationToken.None);
 
         Assert.Equal([("m-exp", "p-exp")], queueClient.DeletedMessages);
@@ -225,7 +225,7 @@ public sealed class HostedWorkersTests
         using CheckWorkerHostedService worker = new(queue, services, Options.Create(options), logger, timeProvider);
 
         await worker.StartAsync(CancellationToken.None);
-        await twoErrorsLogged.WaitAsync(s_waitTimeout);
+        await twoErrorsLogged.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await worker.StopAsync(CancellationToken.None);
 
         Assert.Equal(2, logger.Entries.Count(e => e.Level == LogLevel.Error));
@@ -260,7 +260,7 @@ public sealed class HostedWorkersTests
         using CheckWorkerHostedService worker = new(queue, services, Options.Create(options), logger, timeProvider);
 
         await worker.StartAsync(CancellationToken.None);
-        await errorLogged.WaitAsync(s_waitTimeout);
+        await errorLogged.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await worker.StopAsync(CancellationToken.None);
 
         Assert.Empty(queueClient.DeletedMessages);
@@ -311,9 +311,9 @@ public sealed class HostedWorkersTests
         using CheckWorkerHostedService worker = new(queue, new StubServiceProvider(() => throw new InvalidOperationException()), Options.Create(options), logger, timeProvider);
 
         await worker.StartAsync(CancellationToken.None);
-        await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+        await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         timeProvider.Advance(TimeSpan.FromSeconds(1));
-        await deleted.Task.WaitAsync(s_waitTimeout);
+        await deleted.Task.WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await worker.StopAsync(CancellationToken.None);
 
         Assert.Equal(1, queueClient.CreateIfNotExistsCalls);
@@ -339,9 +339,9 @@ public sealed class HostedWorkersTests
             timeProvider);
 
         await service.StartAsync(CancellationToken.None);
-        await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+        await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         timeProvider.Advance(TimeSpan.FromSeconds(5));
-        await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+        await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await service.StopAsync(CancellationToken.None);
 
         Assert.Equal(1, queueClient.CreateIfNotExistsCalls);
@@ -362,7 +362,7 @@ public sealed class HostedWorkersTests
             timeProvider);
 
         await service.StartAsync(CancellationToken.None);
-        await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+        await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await service.StopAsync(CancellationToken.None);
 
         Assert.Equal(1, queueClient.CreateIfNotExistsCalls);
@@ -376,7 +376,7 @@ public sealed class HostedWorkersTests
         using PulseEventRefreshHostedService service = new(null!, eventService, NullLogger<PulseEventRefreshHostedService>.Instance, timeProvider);
 
         await service.StartAsync(CancellationToken.None);
-        await timeProvider.WaitForTimerCountAsync(1).WaitAsync(s_waitTimeout);
+        await timeProvider.WaitForTimerCountAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitTimeout, TestContext.Current.CancellationToken);
         await service.StopAsync(CancellationToken.None);
 
         Assert.False(eventService.HasListeners);

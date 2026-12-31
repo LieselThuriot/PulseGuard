@@ -1,7 +1,9 @@
 using Azure.Core;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.EntityFrameworkCore;
 using PulseGuard;
+using PulseGuard.Entities;
 using PulseGuard.Infrastructure;
 using PulseGuard.Models;
 using PulseGuard.Routes;
@@ -9,6 +11,7 @@ using PulseGuard.Services;
 using System.IO.Compression;
 using System.Text.Json.Serialization;
 using TableStorage;
+using TableStorage.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -76,6 +79,14 @@ builder.Services.AddResponseCompression(options =>
 });
 
 var app = builder.Build();
+
+if (createStorageIfNotExists)
+{
+    await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
+    IDbContextFactory<PulseDbContext> contextFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<PulseDbContext>>();
+    await using PulseDbContext context = await contextFactory.CreateDbContextAsync();
+    await context.Database.MigrateStorageAsync();
+}
 
 app.UseForwardedHeaders();
 

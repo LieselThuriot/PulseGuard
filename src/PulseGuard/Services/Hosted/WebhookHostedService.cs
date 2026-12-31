@@ -1,16 +1,16 @@
-﻿using Microsoft.Extensions.Options;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PulseGuard.Entities;
 using PulseGuard.Models;
 using SecureWebhooks;
-using TableStorage.Linq;
 
 namespace PulseGuard.Services.Hosted;
 
-internal sealed class WebhookHostedService(WebhookService webhookClient, IHttpClientFactory factory, PulseContext context, AuthService authService, IOptions<PulseOptions> options, ILogger<WebhookHostedService> logger, TimeProvider timeProvider) : BackgroundService
+internal sealed class WebhookHostedService(WebhookService webhookClient, IHttpClientFactory factory, IDbContextFactory<PulseDbContext> contextFactory, AuthService authService, IOptions<PulseOptions> options, ILogger<WebhookHostedService> logger, TimeProvider timeProvider) : BackgroundService
 {
     private readonly WebhookService _webhookClient = webhookClient;
     private readonly IHttpClientFactory _httpClientFactory = factory;
-    private readonly PulseContext _context = context;
+    private readonly IDbContextFactory<PulseDbContext> _contextFactory = contextFactory;
     private readonly AuthService _authService = authService;
     private readonly TimeSpan _pollingInterval = TimeSpan.FromSeconds(options.Value.QueuePollingSeconds);
     private readonly ILogger<WebhookHostedService> _logger = logger;
@@ -64,8 +64,8 @@ internal sealed class WebhookHostedService(WebhookService webhookClient, IHttpCl
             {
                 // Only load the webhooks once there is something to send
                 // Our search is not optimized on table side anyway, so it's most likely cheaper to just fetch all enabled webhooks and filter in memory
-                webhooks = await _context.Webhooks.Where(x => x.Enabled)
-                                                  .ToLookupAsync(x => x.Type, cancellationToken: stoppingToken);
+                await using PulseDbContext context = await _contextFactory.CreateDbContextAsync(stoppingToken);
+                webhooks = (await context.Webhooks.Where(x => x.Enabled).ToListAsync(stoppingToken)).ToLookup(x => x.Type);
                 allHooks = webhooks[WebhookType.All];
             }
 

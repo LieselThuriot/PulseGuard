@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using PulseGuard.Entities;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -41,10 +43,9 @@ public sealed class HealthCheckSetupTests
     }
 
     [Fact]
-    public static async Task TableStorageWarmupCheck_ReturnsUnhealthy_WithException_WhenPulseContextCannotBeResolved()
+    public static async Task TableStorageWarmupCheck_ReturnsUnhealthy_WithException_WhenDbContextCannotBeCreated()
     {
-        await using ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
-        HealthCheckSetup.TableStorageWarmupCheck check = new(provider.GetRequiredService<IServiceScopeFactory>());
+        HealthCheckSetup.TableStorageWarmupCheck check = new(new ThrowingContextFactory());
 
         HealthCheckResult result = await check.CheckHealthAsync(new HealthCheckContext(), CancellationToken.None);
 
@@ -56,7 +57,7 @@ public sealed class HealthCheckSetupTests
     [Fact]
     public static Task TableStorageWarmupCheck_PropagatesOperationCanceled()
     {
-        HealthCheckSetup.TableStorageWarmupCheck check = new(new CancelingScopeFactory());
+        HealthCheckSetup.TableStorageWarmupCheck check = new(new CancelingContextFactory());
 
         return Assert.ThrowsAnyAsync<OperationCanceledException>(() => check.CheckHealthAsync(new HealthCheckContext(), CancellationToken.None));
     }
@@ -66,12 +67,12 @@ public sealed class HealthCheckSetupTests
     {
         using CancellationTokenSource cts = new();
         await cts.CancelAsync();
-        RecordingScopeFactory scopeFactory = new();
-        HealthCheckSetup.TableStorageWarmupCheck check = new(scopeFactory);
+        RecordingContextFactory contextFactory = new();
+        HealthCheckSetup.TableStorageWarmupCheck check = new(contextFactory);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => check.CheckHealthAsync(new HealthCheckContext(), cts.Token));
 
-        Assert.Equal(0, scopeFactory.CreateScopeCalls);
+        Assert.Equal(0, contextFactory.CreateContextCalls);
     }
 
     private sealed class ThrowingDataProtectionProvider : IDataProtectionProvider
@@ -79,19 +80,36 @@ public sealed class HealthCheckSetupTests
         public IDataProtector CreateProtector(string purpose) => throw new InvalidOperationException("keys unavailable");
     }
 
-    private sealed class CancelingScopeFactory : IServiceScopeFactory
+    private sealed class ThrowingContextFactory : IDbContextFactory<PulseDbContext>
     {
-        public IServiceScope CreateScope() => throw new OperationCanceledException();
+        public PulseDbContext CreateDbContext() => throw new InvalidOperationException("context unavailable");
+
+        public Task<PulseDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("context unavailable");
     }
 
-    private sealed class RecordingScopeFactory : IServiceScopeFactory
+    private sealed class CancelingContextFactory : IDbContextFactory<PulseDbContext>
     {
-        public int CreateScopeCalls { get; private set; }
+        public PulseDbContext CreateDbContext() => throw new OperationCanceledException();
 
-        public IServiceScope CreateScope()
+        public Task<PulseDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+            => throw new OperationCanceledException();
+    }
+
+    private sealed class RecordingContextFactory : IDbContextFactory<PulseDbContext>
+    {
+        public int CreateContextCalls { get; private set; }
+
+        public PulseDbContext CreateDbContext()
         {
-            CreateScopeCalls++;
-            throw new InvalidOperationException("scope should not be created");
+            CreateContextCalls++;
+            throw new InvalidOperationException("context should not be created");
+        }
+
+        public Task<PulseDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+        {
+            CreateContextCalls++;
+            throw new InvalidOperationException("context should not be created");
         }
     }
 }

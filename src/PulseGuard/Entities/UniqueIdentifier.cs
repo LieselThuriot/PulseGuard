@@ -1,14 +1,13 @@
-﻿using TableStorage;
+﻿namespace PulseGuard.Entities;
 
-namespace PulseGuard.Entities;
-
-[TableSet(RowKey = nameof(Id))]
-public sealed partial class UniqueIdentifier
+public sealed class UniqueIdentifier
 {
-    public partial string Id { get; set; }
+    public const string Partition = "UniqueIdentifier";
 
-    public partial string Group { get; set; }
-    public partial string Name { get; set; }
+    public string PartitionKey { get; set; } = Partition;
+    public string Id { get; set; } = "";
+    public string Group { get; set; } = "";
+    public string Name { get; set; } = "";
 
     public string GetFullName()
     {

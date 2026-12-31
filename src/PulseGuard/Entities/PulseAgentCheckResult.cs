@@ -1,15 +1,15 @@
-﻿using ProtoBuf;
+﻿using System.ComponentModel.DataAnnotations.Schema;
+using ProtoBuf;
 using PulseGuard.Models;
-using TableStorage;
 
 namespace PulseGuard.Entities;
 
-[TableSet(PartitionKey = nameof(Day), RowKey = nameof(Sqid), SupportBlobs = true, DisableTables = true)]
-public sealed partial class PulseAgentCheckResult
+public sealed class PulseAgentCheckResult
 {
-    public partial string Day { get; set; }
-    public partial string Sqid { get; set; }
-    public partial PulseAgentCheckResultDetails Items { get; set; }
+    public string Day { get; set; } = "";
+    public string Sqid { get; set; } = "";
+    [NotMapped]
+    public PulseAgentCheckResultDetails Items { get; set; } = [];
 
     public const string PartitionKeyFormat = "yyyyMMdd";
 

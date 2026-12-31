@@ -1,20 +1,14 @@
+using Microsoft.EntityFrameworkCore;
 using PulseGuard.Entities;
-using TableStorage.Linq;
 
 namespace PulseGuard.Services.Hosted;
 
-/// <summary>
-/// Runs on every instance: while live (SSE) listeners are connected, polls the recent pulses and forwards new results,
-/// regardless of which instance executed the check.
-/// </summary>
-public sealed class PulseEventRefreshHostedService(PulseContext context, IPulseEventService pulseEventService, ILogger<PulseEventRefreshHostedService> logger, TimeProvider timeProvider) : BackgroundService
+public sealed class PulseEventRefreshHostedService(IDbContextFactory<PulseDbContext> contextFactory, IPulseEventService pulseEventService, ILogger<PulseEventRefreshHostedService> logger, TimeProvider timeProvider) : BackgroundService
 {
     private static readonly TimeSpan s_pollInterval = TimeSpan.FromSeconds(15);
-
-    // Covers results that are stored a bit later than their timestamp
     private static readonly TimeSpan s_margin = TimeSpan.FromMinutes(1);
 
-    private readonly PulseContext _context = context;
+    private readonly IDbContextFactory<PulseDbContext> _contextFactory = contextFactory;
     private readonly IPulseEventService _pulseEventService = pulseEventService;
     private readonly ILogger<PulseEventRefreshHostedService> _logger = logger;
     private readonly TimeProvider _timeProvider = timeProvider;
@@ -38,26 +32,38 @@ public sealed class PulseEventRefreshHostedService(PulseContext context, IPulseE
             try
             {
                 DateTimeOffset now = _timeProvider.GetUtcNow();
-                List<Pulse> pulses = await _context.RecentPulses.Where(x => x.LastUpdatedTimestamp > since - s_margin).ToListAsync(stoppingToken);
+                DateTimeOffset cutoff = since - s_margin;
+                await using PulseDbContext context = await _contextFactory.CreateDbContextAsync(stoppingToken);
+                List<string> configuredSqids = [.. (await context.Configurations.Where(x => x.Enabled)
+                    .Select(x => x.Sqid).ToListAsync(stoppingToken)).Distinct()];
+                List<Pulse> pulses = [];
+                await Parallel.ForEachAsync(configuredSqids, new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = stoppingToken }, async (sqid, ct) =>
+                {
+                    await using PulseDbContext partitionContext = await _contextFactory.CreateDbContextAsync(ct);
+                    Pulse? pulse = await partitionContext.Pulses.Where(x => x.Sqid == sqid).FirstOrDefaultAsync(ct);
+                    if (pulse is not null && pulse.LastUpdatedTimestamp >= cutoff)
+                    {
+                        lock (pulses)
+                        {
+                            pulses.Add(pulse);
+                        }
+                    }
+                });
                 since = now;
 
-                // On a state change the previous pulse is closed with the same timestamp, so prefer the newest pulse
-                List<Pulse> updated = [.. pulses.GroupBy(x => x.Sqid)
-                                                .Select(x => x.OrderByDescending(y => y.LastUpdatedTimestamp).ThenByDescending(y => y.CreationTimestamp).First())
-                                                .Where(x => !_sent.TryGetValue(x.Sqid, out DateTimeOffset last) || x.LastUpdatedTimestamp > last)];
+                List<Pulse> updated = [.. pulses.Where(x => !_sent.TryGetValue(x.Sqid, out DateTimeOffset last) || x.LastUpdatedTimestamp > last)];
                 if (updated.Count is 0)
                 {
                     continue;
                 }
 
-                var identifiers = await _context.Settings.WhereUniqueIdentifier()
-                                                .SelectFields(x => new { x.Id, x.Group, x.Name })
-                                                .ToDictionaryAsync(x => x.Id, x => (x.Group, x.Name), cancellationToken: stoppingToken);
+                var identifiers = await context.UniqueIdentifiers
+                                                .Select(x => new { x.Id, x.Group, x.Name })
+                                                .ToDictionaryAsync(x => x.Id, x => (x.Group, x.Name), stoppingToken);
 
                 foreach (Pulse pulse in updated)
                 {
                     _sent[pulse.Sqid] = pulse.LastUpdatedTimestamp;
-
                     if (identifiers.TryGetValue(pulse.Sqid, out var identifier))
                     {
                         _pulseEventService.Notify(pulse.Sqid, identifier.Group, identifier.Name, pulse.State, pulse.LastUpdatedTimestamp, pulse.LastElapsedMilliseconds.GetValueOrDefault());

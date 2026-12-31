@@ -10,14 +10,14 @@ namespace PulseGuard.Tests;
 
 public sealed class PulseChecksTests
 {
-    private static readonly ILogger<PulseCheck> Logger = NullLogger<PulseCheck>.Instance;
+    private static readonly ILogger<PulseCheck> s_logger = NullLogger<PulseCheck>.Instance;
 
     [Fact]
     public static async Task StatusCodePulseCheck_ReturnsHealthy_ForSuccessStatus()
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, "ignored"),
-            client => new StatusCodePulseCheck(client, Config(PulseCheckType.StatusCode), null, Logger));
+            client => new StatusCodePulseCheck(client, Config(PulseCheckType.StatusCode), null, s_logger));
 
         Assert.Equal(PulseStates.Healthy, report.State);
         Assert.Null(report.Error);
@@ -28,7 +28,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.ServiceUnavailable, "database down"),
-            client => new StatusCodePulseCheck(client, Config(PulseCheckType.StatusCode), null, Logger));
+            client => new StatusCodePulseCheck(client, Config(PulseCheckType.StatusCode), null, s_logger));
 
         Assert.Equal(PulseStates.Unhealthy, report.State);
         Assert.Equal("Pulse check failed with status code ServiceUnavailable", report.Message);
@@ -40,7 +40,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, "<html>status: OK</html>"),
-            client => new ContainsPulseCheck(client, Config(PulseCheckType.Contains, "status: OK"), null, Logger));
+            client => new ContainsPulseCheck(client, Config(PulseCheckType.Contains, "status: OK"), null, s_logger));
 
         Assert.Equal(PulseStates.Healthy, report.State);
         Assert.Null(report.Error);
@@ -53,7 +53,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond((HttpStatusCode)statusCode, "maintenance OK"),
-            client => new ContainsPulseCheck(client, Config(PulseCheckType.Contains, "OK"), null, Logger));
+            client => new ContainsPulseCheck(client, Config(PulseCheckType.Contains, "OK"), null, s_logger));
 
         Assert.Equal(PulseStates.Healthy, report.State);
     }
@@ -63,7 +63,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, "something else"),
-            client => new ContainsPulseCheck(client, Config(PulseCheckType.Contains, "OK"), null, Logger));
+            client => new ContainsPulseCheck(client, Config(PulseCheckType.Contains, "OK"), null, s_logger));
 
         Assert.Equal(PulseStates.Unhealthy, report.State);
         Assert.Equal("Pulse check failed due to mismatched page content", report.Message);
@@ -75,7 +75,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, string.Empty),
-            client => new ContainsPulseCheck(client, Config(PulseCheckType.Contains, "OK"), null, Logger));
+            client => new ContainsPulseCheck(client, Config(PulseCheckType.Contains, "OK"), null, s_logger));
 
         Assert.Equal(PulseStates.Unhealthy, report.State);
         Assert.Equal("Pulse check failed with null response", report.Message);
@@ -89,7 +89,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, "OK"),
-            client => new ContainsPulseCheck(client, Config(PulseCheckType.Contains, comparisonValue), null, Logger));
+            client => new ContainsPulseCheck(client, Config(PulseCheckType.Contains, comparisonValue), null, s_logger));
 
         Assert.Equal(PulseStates.Unhealthy, report.State);
         Assert.Equal("Pulse check failed due to missing comparison value", report.Message);
@@ -102,7 +102,7 @@ public sealed class PulseChecksTests
 
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, body),
-            client => new JsonPulseCheck(client, Config(PulseCheckType.Json, """{"status":"Healthy"}"""), null, Logger));
+            client => new JsonPulseCheck(client, Config(PulseCheckType.Json, """{"status":"Healthy"}"""), null, s_logger));
 
         Assert.Equal(PulseStates.Healthy, report.State);
         Assert.Null(report.Error);
@@ -115,7 +115,7 @@ public sealed class PulseChecksTests
 
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.InternalServerError, body),
-            client => new JsonPulseCheck(client, Config(PulseCheckType.Json, """{"status":"Healthy"}"""), null, Logger));
+            client => new JsonPulseCheck(client, Config(PulseCheckType.Json, """{"status":"Healthy"}"""), null, s_logger));
 
         Assert.Equal(PulseStates.Healthy, report.State);
     }
@@ -127,7 +127,7 @@ public sealed class PulseChecksTests
 
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, body),
-            client => new JsonPulseCheck(client, Config(PulseCheckType.Json, """{"status":"Healthy"}"""), null, Logger));
+            client => new JsonPulseCheck(client, Config(PulseCheckType.Json, """{"status":"Healthy"}"""), null, s_logger));
 
         Assert.Equal(PulseStates.Unhealthy, report.State);
         Assert.Equal("Pulse check failed due to mismatched JSON", report.Message);
@@ -139,7 +139,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, string.Empty),
-            client => new JsonPulseCheck(client, Config(PulseCheckType.Json, """{"status":"Healthy"}"""), null, Logger));
+            client => new JsonPulseCheck(client, Config(PulseCheckType.Json, """{"status":"Healthy"}"""), null, s_logger));
 
         Assert.Equal(PulseStates.Unhealthy, report.State);
         Assert.Equal("Pulse check failed with null response", report.Message);
@@ -150,7 +150,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, "   \n\t "),
-            client => new JsonPulseCheck(client, Config(PulseCheckType.Json, """{"status":"Healthy"}"""), null, Logger));
+            client => new JsonPulseCheck(client, Config(PulseCheckType.Json, """{"status":"Healthy"}"""), null, s_logger));
 
         Assert.Equal(PulseStates.Unhealthy, report.State);
         Assert.Equal("Pulse check failed with null response", report.Message);
@@ -164,7 +164,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, body),
-            client => new HealthCheckPulseCheck(client, Config(PulseCheckType.HealthCheck), null, Logger));
+            client => new HealthCheckPulseCheck(client, Config(PulseCheckType.HealthCheck), null, s_logger));
 
         Assert.Equal(PulseStates.Healthy, report.State);
         Assert.Null(report.Error);
@@ -175,7 +175,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, "Degraded"),
-            client => new HealthCheckPulseCheck(client, Config(PulseCheckType.HealthCheck), null, Logger));
+            client => new HealthCheckPulseCheck(client, Config(PulseCheckType.HealthCheck), null, s_logger));
 
         Assert.Equal(PulseStates.Degraded, report.State);
         Assert.Equal("Pulse check failed with status Degraded", report.Message);
@@ -187,7 +187,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, "SomethingElse"),
-            client => new HealthCheckPulseCheck(client, Config(PulseCheckType.HealthCheck), null, Logger));
+            client => new HealthCheckPulseCheck(client, Config(PulseCheckType.HealthCheck), null, s_logger));
 
         Assert.Equal(PulseStates.Unhealthy, report.State);
         Assert.Equal("Pulse check failed due to unknown health response", report.Message);
@@ -199,7 +199,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, "   \n"),
-            client => new HealthCheckPulseCheck(client, Config(PulseCheckType.HealthCheck), null, Logger));
+            client => new HealthCheckPulseCheck(client, Config(PulseCheckType.HealthCheck), null, s_logger));
 
         Assert.Equal(PulseStates.Unhealthy, report.State);
         Assert.Equal("Pulse check failed with null response", report.Message);
@@ -210,7 +210,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, """{"state":"Healthy"}"""),
-            client => new HealthApiPulseCheck(client, Config(PulseCheckType.HealthApi), null, Logger));
+            client => new HealthApiPulseCheck(client, Config(PulseCheckType.HealthApi), null, s_logger));
 
         Assert.Equal(PulseStates.Healthy, report.State);
         Assert.Equal("Pulse check succeeded", report.Message);
@@ -222,7 +222,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.ServiceUnavailable, """{"state":"Unhealthy","message":"db down"}"""),
-            client => new HealthApiPulseCheck(client, Config(PulseCheckType.HealthApi), null, Logger));
+            client => new HealthApiPulseCheck(client, Config(PulseCheckType.HealthApi), null, s_logger));
 
         Assert.Equal(PulseStates.Unhealthy, report.State);
         Assert.Equal("db down", report.Message);
@@ -237,7 +237,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, body),
-            client => new HealthApiPulseCheck(client, Config(PulseCheckType.HealthApi), null, Logger));
+            client => new HealthApiPulseCheck(client, Config(PulseCheckType.HealthApi), null, s_logger));
 
         Assert.Equal(PulseStates.Unhealthy, report.State);
     }
@@ -247,7 +247,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, """{"status":"Healthy"}"""),
-            client => new StatusApiPulseCheck(client, Config(PulseCheckType.StatusApi), null, Logger));
+            client => new StatusApiPulseCheck(client, Config(PulseCheckType.StatusApi), null, s_logger));
 
         Assert.Equal(PulseStates.Healthy, report.State);
         Assert.Null(report.Error);
@@ -258,7 +258,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, """{"status":"Degraded"}"""),
-            client => new StatusApiPulseCheck(client, Config(PulseCheckType.StatusApi), null, Logger));
+            client => new StatusApiPulseCheck(client, Config(PulseCheckType.StatusApi), null, s_logger));
 
         Assert.Equal(PulseStates.Degraded, report.State);
         Assert.Equal("Pulse check failed with status Degraded", report.Message);
@@ -271,7 +271,7 @@ public sealed class PulseChecksTests
     {
         PulseReport report = await RunAsync(
             FakeHttpMessageHandler.Respond(HttpStatusCode.OK, body),
-            client => new StatusApiPulseCheck(client, Config(PulseCheckType.StatusApi), null, Logger));
+            client => new StatusApiPulseCheck(client, Config(PulseCheckType.StatusApi), null, s_logger));
 
         Assert.Equal(PulseStates.Unhealthy, report.State);
     }
@@ -286,7 +286,7 @@ public sealed class PulseChecksTests
     public static void PulseCheckFactory_CreatesExpectedCheck_ForEachType(PulseCheckType type, Type expected)
     {
         using HttpClient client = new();
-        PulseCheckFactory factory = new(client, Logger);
+        PulseCheckFactory factory = new(client, s_logger);
 
         PulseCheck check = factory.Create(Config(type), null);
 
@@ -297,7 +297,7 @@ public sealed class PulseChecksTests
     public static void PulseCheckFactory_Throws_ForInvalidType()
     {
         using HttpClient client = new();
-        PulseCheckFactory factory = new(client, Logger);
+        PulseCheckFactory factory = new(client, s_logger);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => factory.Create(Config((PulseCheckType)999), null));
     }
